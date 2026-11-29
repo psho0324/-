@@ -259,6 +259,10 @@ function startupFailure(error) {
     message = '저장 파일이 손상됐고 복구할 정상 백업을 찾지 못했어요.';
     detail = `원본 파일은 보존했습니다.\n저장 폴더: ${dataDir}\n원본: ${dataFile}\n손상 사본: ${dataFile}.corrupt-*\n백업 폴더: ${backupDir}\n\n앱을 닫고 원본/손상 사본을 다른 곳에 복사한 뒤, 정상 백업 JSON을 ${dataFile} 이름으로 복사하면 복구할 수 있어요. 빈 상태로 시작하려면 원본을 삭제하지 말고 이름을 바꾸세요. 이 경우 백업에 없는 내용은 화면에 나타나지 않습니다.`;
     folder = dataDir;
+  } else if (error?.code === 'PLANNER_SYNC_RESTORE') {
+    message = '이 PC에 보관한 동기화 사본을 저장 폴더에 복원하지 못했어요.';
+    detail = `동기화 사본을 보관하고 있어요. ${dataDir} 폴더의 쓰기 권한과 디스크 여유 공간을 확인한 뒤 앱을 다시 열어 주세요.`;
+    folder = dataDir;
   } else if (error?.code === 'PLANNER_CONFIG_CORRUPT') {
     message = '저장 위치 설정 파일이 손상됐어요.';
     detail = `설정과 일정 원본은 보존했습니다.\n설정 파일: ${configFile}\n기본 데이터 폴더: ${userData}\n백업 폴더: ${backupDir}\n\n앱을 닫고 설정 파일을 다른 곳에 복사한 뒤 내용을 복구해 주세요. 파일 이름을 바꾸면 기본 위치로 시작합니다. 사용자 지정 폴더의 일정이 보이지 않으면 설정에서 원래 저장 폴더를 다시 선택하세요. 기존 일정 폴더나 백업은 삭제하지 마세요.`;
@@ -334,11 +338,7 @@ function start() {
     store = createStore({ userDataDir: app.getPath('userData') });
     const loaded = store.load();
     data = loaded.data;
-    if (loaded.recovered && Notification.isSupported()) {
-      new Notification({ title: '내 플래너', body: `데이터 파일이 손상되어 최근 백업(${loaded.recovered})으로 복구했어요.` }).show();
-    }
     try { store.backupIfNeeded(); } catch (e) { console.error('자동 백업 실패', e); }
-    applyAutoStart();
     loadUpdateNotices();
 
     handle('app:version', () => app.getVersion());
@@ -535,9 +535,13 @@ function start() {
       return shell.openPath(dir);
     });
 
+    sync.start({ restoreAccountSnapshot: !!(loaded.recovered || loaded.missing) });
+    applyAutoStart();
+    if (loaded.recovered && Notification.isSupported()) {
+      new Notification({ title: '내 플래너', body: `저장 파일이 손상되어 이 PC에 보관한 자료를 불러왔어요. 백업 목록에서 ${loaded.recovered} 파일을 확인할 수 있어요.` }).show();
+    }
     createTray();
     createWindow();
-    sync.start();
     const onResume = () => { checkReminders(); void sync?.syncNow(); };
     powerMonitor?.on?.('resume', onResume);
     app.on('will-quit', () => powerMonitor?.removeListener?.('resume', onResume));

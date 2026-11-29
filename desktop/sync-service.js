@@ -71,7 +71,7 @@ function createSyncService(options) {
     const auth = accountState(), profile = active();
     const authenticated = auth.authenticated === true && UUID.test(auth.user?.id || '');
     const connected = !!profile && !envelope.recovery;
-    const pending = connected ? Sync.pendingCount(profile.engine) : 0;
+    const queue = connected ? Sync.pendingSummary(profile.engine) : { total: 0, sendable: 0, oversizedItems: [] };
     const sameAccount = authenticated && auth.needsLogin !== true && auth.user.id === envelope.activeAccountId;
     let status = 'guest';
     if (envelope.recovery) status = 'recovery-required';
@@ -82,7 +82,8 @@ function createSyncService(options) {
     else if (connected && authenticated && auth.user.id !== envelope.activeAccountId) status = 'account-mismatch';
     else if (connected && !sameAccount) status = 'login-required';
     else if (connected && operationError) status = 'retry';
-    else if (connected) status = !pending && !profile.hasMore && profile.lastSyncAt ? 'synced' : 'waiting';
+    else if (connected && queue.oversizedItems.length && !queue.sendable && !profile.hasMore) status = 'partial';
+    else if (connected) status = !queue.total && !profile.hasMore && profile.lastSyncAt ? 'synced' : 'waiting';
     const problem = journalError || operationError || (envelope.recovery ?
       error('PLANNER_SYNC_RECOVERY', '중단된 계정 전환의 자료를 기기에 보존했어요. 어느 계정에도 자동으로 올리지 않아요.') : null) ||
       (changedBackend(auth) ? error('PLANNER_SYNC_BACKEND_CHANGED', '계정 서버 설정이 바뀌어 자동 동기화를 멈췄어요. 기기 자료는 그대로 보관돼요.') : null);
@@ -92,7 +93,7 @@ function createSyncService(options) {
       needsLogin: connected && !sameAccount,
       status, user: connected ? { id: envelope.activeAccountId, email: profile.email || '' } :
         (authenticated ? { id: auth.user.id, email: typeof auth.user.email === 'string' ? auth.user.email : '' } : null),
-      pending, catchingUp: connected && profile.hasMore === true,
+      pending: queue.sendable, oversizedItems: queue.oversizedItems, catchingUp: connected && profile.hasMore === true,
       conflictCount: profile ? Math.max(profile.engine.conflictIds.length, profile.remoteConflictCount || 0) : 0,
       lastSyncAt: profile?.lastSyncAt || null,
       error: problem ? { code: problem.code || 'PLANNER_SYNC_RETRY', message: problem.message } : null,
@@ -131,7 +132,7 @@ function createSyncService(options) {
   }
   function allowed() {
     const auth = accountState();
-    return !disposed && !corrupt && !switching && !envelope.transition && !envelope.recovery && !!active() &&
+    return started && !disposed && !corrupt && !switching && !envelope.transition && !envelope.recovery && !!active() &&
       auth.configured === true && validBackend(auth.backendId) && envelope.backendId === auth.backendId &&
       auth.authenticated === true && auth.needsLogin !== true && auth.user?.id === envelope.activeAccountId;
   }
@@ -143,7 +144,7 @@ function createSyncService(options) {
     timer?.unref?.();
   }
   function localSaved(data) {
-    if (disposed || corrupt) return getState();
+    if (!started || disposed || corrupt) return getState();
     if (envelope.recovery) {
       try { envelope.recovery.data = clone(data); persist(); } catch { /* Native planner data remains authoritative. */ }
       emit(); return getState();
@@ -174,8 +175,19 @@ function createSyncService(options) {
     envelope.transition = null;
     persist();
   }
-  function start() {
+  function start({ restoreAccountSnapshot = false } = {}) {
     if (started || disposed) return getState();
+    // Automatic file recovery is not a user edit. The active profile holds the
+    // last journaled local snapshot, including work not yet sent to the server.
+    // Restore it before scheduling or capturing anything. If the write fails,
+    // the host must not start with the fallback file as an editable account.
+    const profile = active();
+    if (restoreAccountSnapshot && !corrupt && !envelope.transition && (envelope.recovery || profile)) {
+      try {
+        const snapshot = envelope.recovery?.data ?? Sync.materialize(profile.engine, profile.data);
+        writeLocal(snapshot, 'profile', readLocal());
+      } catch { throw error('PLANNER_SYNC_RESTORE', '이 PC에 보관한 동기화 사본을 저장 파일에 복원하지 못했어요.'); }
+    }
     started = true;
     if (!corrupt) {
       try {
@@ -223,7 +235,7 @@ function createSyncService(options) {
       operationError = null;
       failures = 0;
       emit();
-      if (!response.hasMore && !Sync.pendingCount(active().engine)) break;
+      if (!response.hasMore && !active().engine.categoryImport && !Sync.pendingSummary(active().engine).sendable) break;
     }
   }
   function syncNow() {
@@ -243,7 +255,7 @@ function createSyncService(options) {
       running = null;
       emit();
       if (allowed()) schedule(failures ? Math.min(300000, 5000 * 2 ** Math.min(failures - 1, 6)) :
-        (Sync.pendingCount(active().engine) || active().hasMore ? 1000 : pollMs));
+        (active().engine.categoryImport || Sync.pendingSummary(active().engine).sendable || active().hasMore ? 1000 : pollMs));
     }).then(() => getState());
     emit();
     return running;
@@ -256,7 +268,7 @@ function createSyncService(options) {
   function connect({ importLocal = false } = {}) {
     return enqueueSwitch(async () => {
       const auth = accountState();
-      if (disposed || corrupt) throw journalError || error('PLANNER_SYNC_CLOSED', '동기화를 시작할 수 없어요.');
+      if (!started || disposed || corrupt) throw journalError || error('PLANNER_SYNC_CLOSED', '동기화를 시작할 수 없어요.');
       if (envelope.recovery) throw error('PLANNER_SYNC_RECOVERY', '보존된 복구 자료를 먼저 확인해 주세요.');
       if (changedBackend(auth)) throw error('PLANNER_SYNC_BACKEND_CHANGED', '계정 서버 설정이 바뀌었어요. 이전 기기 자료를 다른 서버로 자동 이전하지 않아요.');
       if (!auth.configured || !validBackend(auth.backendId) || !auth.authenticated || auth.needsLogin === true || !UUID.test(auth.user?.id || ''))
@@ -276,7 +288,9 @@ function createSyncService(options) {
         let profile = envelope.profiles[id];
         if (!profile) {
           const initial = importLocal ? current : { ...empty(), settings: clone(current.settings || {}) };
-          profile = { engine: Sync.createState({ accountId: id, deviceId: envelope.deviceId, data: initial }), data: clone(initial),
+          const engine = Sync.createState({ accountId: id, deviceId: envelope.deviceId, data: initial,
+            importCategories: importLocal && Array.isArray(current.categories) });
+          profile = { engine, data: clone(initial),
             email: typeof auth.user.email === 'string' ? auth.user.email : '', lastSyncAt: null, hasMore: false, remoteConflictCount: 0 };
           envelope.profiles[id] = profile;
         }

@@ -11,14 +11,6 @@
   const NONE = 'none'; // 필터에서 "미분류"를 가리키는 키
   const UNCAT_COLOR = '#64748b';
 
-  const DEFAULT_CATS = () => [
-    { id: 'c-work', name: '업무', color: '#3b82f6' },
-    { id: 'c-personal', name: '개인', color: '#22a06b' },
-    { id: 'c-health', name: '운동', color: '#f59e0b' },
-    { id: 'c-study', name: '공부', color: '#8b5cf6' },
-    { id: 'c-meet', name: '약속', color: '#ec4899' },
-  ];
-
   // ---------- 상태 ----------
   let data = { events: [], todos: [], projects: [], categories: [], settings: {}, goalRecords: [], goalDays: [] };
   const state = {
@@ -2849,7 +2841,7 @@
     loaded = isObj(loaded) ? loaded : {};
     const clean = sanitizeData(loaded);
     state.lastDropped = clean.dropped;
-    const cats = clean.categories || DEFAULT_CATS();
+    const cats = clean.categories || window.PlannerSync.defaultCategories();
     data = {
       events: clean.events,
       todos: clean.todos,

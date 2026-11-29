@@ -147,11 +147,109 @@ test('Malformed receipts, duplicate acknowledgements and stale cursors leave the
   assert.throws(() => S.accept(prepared.state, { ...response, acks: [{ ...response.acks[0], id: 'wrong' }] }));
   assert.deepEqual(prepared.state, before);
 });
-test('Duplicate identifiers, invalid record dates and oversized rows fail before mutating a journal', () => {
+test('Duplicate identifiers and invalid record dates fail before mutating a journal', () => {
   const state = fresh();
   assert.throws(() => S.stage(state, data([todo('A'), todo('B')])));
   assert.throws(() => S.stage(state, data([], { goalDays: [{ goalId: 'g', date: '2026-02-30', status: 'missed' }] })));
-  assert.throws(() => S.stage(state, data([todo('한'.repeat(70000))])), /200000/);
+  assert.equal(S.pendingCount(state), 0);
+});
+test('A large local edit survives a remote change, restart and shortening, preserving the conflict', () => {
+  const server = new Server();
+  let a = exchange(server, fresh(data([todo('Original')]))), b = exchange(server, fresh());
+  const large = { ...todo('Local'), memo: '한'.repeat(70000) };
+  a = S.stage(a, data([large, todo('Independent', 'second')]));
+  b = exchange(server, S.stage(b, data([todo('Remote')])));
+  const prepared = S.prepare(a);
+  assert.deepEqual(prepared.request.ops.map(op => op.id), ['second']);
+  a = S.accept(prepared.state, server.sync(account, prepared.request));
+  a = S.validateState(copy(a));
+  assert.deepEqual(visible(a).todos.find(t => t.id === large.id), large);
+  assert.deepEqual(S.pendingSummary(a), { total: 1, sendable: 0, oversizedItems: [{ kind: 'todos', label: 'Local' }] });
+  assert.deepEqual(S.prepare(a).request.ops, []);
+  assert.equal(S.mergeVisible(data(), visible(a), data()).todos[0].memo, large.memo);
+  const shortened = visible(a); shortened.todos.find(t => t.id === large.id).memo = 'short';
+  a = exchange(server, S.stage(a, shortened));
+  assert.equal(a.conflictIds.length, 1);
+  b = exchange(server, b);
+  assert.equal(visible(b).todos.find(t => t.id === large.id).memo, 'short');
+  assert.equal(S.pendingCount(a), 0);
+});
+test('A retry persisted by the old compact-size check holds only the unsendable item', () => {
+  const state = fresh(data([todo('OK', 'other'), todo('')]));
+  const prepared = S.prepare(state).state;
+  const op = prepared.inFlight.ops.find(op => op.id === 'task-1');
+  op.data.title = 'x'.repeat(200000 - Buffer.byteLength(JSON.stringify(op.data)));
+  prepared.local[JSON.stringify(['todos', op.id])].data = copy(op.data);
+  assert.equal(Buffer.byteLength(JSON.stringify(op.data)), 200000);
+  const retry = S.prepare(prepared);
+  assert.deepEqual(retry.request.ops, prepared.inFlight.ops.filter(row => row.id === 'other'));
+  assert.equal(S.pendingSummary(retry.state).oversizedItems.length, 1);
+});
+test('Fresh devices adopt renamed, deleted and never-created factory categories, keeping guest-created categories', () => {
+  const server = new Server(), stock = S.defaultCategories();
+  const changed = { ...stock[0], name: '동아리' }, custom = { id: 'custom', name: '동호회', color: '#123456' };
+  // These rows were written by an older client. Other stock IDs never existed.
+  server.sync(account, { deviceId: device(), cursor: 0, limit: 100, ops: [changed, stock[1]].map((cat, i) => ({
+    opId: crypto.randomUUID(), kind: 'categories', id: cat.id, baseRevision: 0, data: i ? null : cat,
+  })) });
+  let state = fresh(data([], { categories: [...stock, custom] }));
+  assert.deepEqual(S.prepare(state).request.ops, []);
+  for (let i = 0; i < 4; i++) state = exchange(server, state, 1);
+  assert.deepEqual(visible(state).categories.map(c => c.name).sort(), [changed.name, custom.name].sort());
+  assert.equal(server.profile(account).conflicts.length, 0);
+});
+test('Concurrent initialization and a lost factory receipt cannot undo edits or resurrect a deletion', () => {
+  const server = new Server(), stock = S.defaultCategories();
+  let a = exchange(server, fresh(data([], { categories: stock.slice(0, 2) })));
+  let b = exchange(server, fresh(data([], { categories: stock })));
+  const delayed = S.prepare(b);
+  a = exchange(server, a);
+  const changed = { ...stock[0], name: '동아리' };
+  a = exchange(server, S.stage(a, data([], { categories: [changed] })));
+  const afterEdits = server.profile(account).revision;
+  server.sync(account, delayed.request);
+  b = exchange(server, S.validateState(copy(delayed.state)));
+  assert.deepEqual(visible(b).categories, [changed]);
+  assert.equal(server.profile(account).conflicts.length, 0);
+  assert.equal(server.profile(account).revision, afterEdits);
+});
+test('An interrupted v0.1.5 import replays the original task receipt and keeps later category edits', () => {
+  const server = new Server(), stock = S.defaultCategories()[0];
+  let old = fresh(data([todo('First')], { categories: [stock] }));
+  delete old.categoryImportChecked; delete old.categoryImport;
+  const ops = Object.values(old.pending);
+  old.inFlight = { deviceId: old.deviceId, cursor: 0, ops, limit: 100 }; old.pending = {};
+  const acknowledged = server.sync(account, old.inFlight);
+  const revision = acknowledged.acks.find(ack => ack.id === stock.id).revision;
+  const renamed = { ...stock, name: '동아리' };
+  server.sync(account, { deviceId: device(), cursor: 0, limit: 100, ops: [
+    { opId: device(), kind: 'categories', id: stock.id, baseRevision: revision, data: renamed },
+  ] });
+  old = S.stage(old, data([todo('Edited offline')], { categories: [stock] }));
+  const read = S.prepare(old); assert.deepEqual(read.request.ops, []);
+  let state = S.accept(read.state, server.sync(account, read.request));
+  assert.deepEqual(S.prepare(state).request.ops, ops.filter(op => op.kind === 'todos'));
+  state = exchange(server, S.validateState(copy(state)));
+  state = exchange(server, state);
+  assert.deepEqual(visible(state).todos, [todo('Edited offline')]);
+  assert.deepEqual(visible(state).categories, [renamed]);
+  assert.equal(server.profile(account).conflicts.length, 0);
+});
+test('A partially sent v0.1.5 import reconciles unsent defaults even with a saved cursor', () => {
+  const server = new Server(), stock = S.defaultCategories(), first = todo('Already sent');
+  const ack = exchange(server, fresh(data([first])));
+  const renamed = { ...stock[0], name: '동아리' };
+  server.sync(account, { deviceId: device(), cursor: ack.cursor, limit: 100, ops: [
+    { opId: device(), kind: 'categories', id: renamed.id, baseRevision: 0, data: renamed },
+  ] });
+  let state = fresh(data([], { categories: stock }));
+  delete state.categoryImport; delete state.categoryImportChecked;
+  state.cursor = ack.cursor; state.base = copy(ack.base);
+  Object.assign(state.local, ack.local);
+  assert.deepEqual(S.prepare(state).request.ops, []);
+  state = exchange(server, state);
+  assert.deepEqual(visible(state).categories, [renamed]);
+  assert.deepEqual(visible(state).todos, [first]);
   assert.equal(S.pendingCount(state), 0);
 });
 test('Three-way UI merge retains edits and deletions made while a native sync event was in flight', () => {

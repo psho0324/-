@@ -106,6 +106,38 @@ async function addTodo(page, title) {
   await page.locator('#' + fields.form + ' button[type=submit]').click();
   await page.getByText(title, { exact: true }).first().waitFor();
 }
+async function verifyOfflineRecovery() {
+  // Prepare a synthetic, disconnected account in this smoke run's temp
+  // profile. The installed application must recover it without a session.
+  const store = require('../store').createStore({ userDataDir: userData });
+  const old = { events: [], todos: [], projects: [], settings: { notifications: false } };
+  store.save(old);
+  store.backupNow();
+  const id = require('node:crypto').randomUUID();
+  const service = require('../sync-service').createSyncService({
+    userDataDir: userData, loadData: () => store.load().data, saveData: value => store.save(value),
+    account: { getState: () => ({ configured: true, authenticated: true, backendId: 'https://smoke-fixture.supabase.co', user: { id } }),
+      rpc: () => { throw Error('Unexpected sync request from offline fixture'); } },
+    timers: { setTimeout: () => null, clearTimeout() {} },
+  });
+  service.start();
+  await service.connect({ importLocal: true });
+  const title = 'SMOKE offline change retained after recovery';
+  const current = { ...store.load().data, todos: [{ id: 'recovery-task', title, done: false }] };
+  store.save(current);
+  service.localSaved(current);
+  service.dispose();
+  fs.writeFileSync(dataFile, '{incomplete');
+
+  const page = await launch();
+  await page.locator('[data-nav="todos"]').click();
+  await page.getByText(title, { exact: true }).waitFor();
+  assert(JSON.parse(fs.readFileSync(dataFile, 'utf8')).todos.some(task => task.title === title));
+  const state = await page.evaluate(() => window.plannerAccount.getState());
+  assert(!state.auth.authenticated && state.sync.connected && state.sync.pending > 0);
+  await quit();
+  record('Offline account recovery retains a task newer than the backup on disk, in the window and in the sync queue');
+}
 (async () => {
   let page = await launch();
   const initial = await page.evaluate(() => window.storage.load());
@@ -328,6 +360,7 @@ async function addTodo(page, title) {
   record('Actual renderer external links and popups cannot leave the local app or create windows');
 
   await quit();
+  await verifyOfflineRecovery();
   if (report.failures.length) throw Error('Renderer runtime errors were captured');
 })().catch(async error => {
   report.failures.push({ message: error.message, stack: error.stack });

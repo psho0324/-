@@ -145,6 +145,15 @@ async function test(name,run){try{await run();passed++;console.log('PASS',name)}
     await assert.rejects(f.service.verifyEmailCode({email:EMAIL,code:'123'}),error=>error.code==='ACCOUNT_EMAIL');assert.equal(f.requests.length,1);
     f.setTime(CLOCK+61000);await f.service.sendEmailCode(EMAIL);assert.equal(f.requests.length,2);
   });
+  await test('Email verification accepts six through ten digits and preserves leading zeros', async () => {
+    const f = fixture();
+    for (const code of ['12345', '12345678901', '12345a']) {
+      await assert.rejects(f.service.verifyEmailCode({ email: EMAIL, code }), e => e.code === 'ACCOUNT_EMAIL');
+    }
+    assert.equal(f.requests.length, 0);
+    for (const code of ['012345', '0123456789']) await f.service.verifyEmailCode({ email: EMAIL, code });
+    assert.deepEqual(f.requests.map(r => r.body.token), ['012345', '0123456789']);
+  });
   await test('Concurrent email send requests cannot bypass the client cooldown',async()=>{
     const gate=deferred(),started=deferred();
     const f=fixture({onRequest:r=>{if(r.endpoint==='/auth/v1/otp'){started.resolve();return gate.promise}}});

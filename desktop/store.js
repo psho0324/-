@@ -115,7 +115,7 @@ function createStore({ userDataDir, now = () => new Date(), keep = KEEP_BACKUPS 
     const file = dataFile();
     const { data, recovered, text } = readDataFile(file);
     remember(file, text);
-    return { data, recovered };
+    return { data, recovered, missing: text === null };
   }
 
   function save(data) {

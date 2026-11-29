@@ -209,6 +209,7 @@
               <p id="account-user" class="account-user" hidden></p>
               <p id="account-detail" class="muted set-summary">일정은 먼저 이 PC에 저장해요.</p>
               <p id="account-lastSync" class="muted set-summary" hidden></p>
+              <p id="account-oversized" class="set-msg err" hidden></p>
               <div id="account-recovery" class="account-section" hidden>
                 <p class="muted set-summary">중단된 자료 전환을 확인해야 해요. 현재 자료를 로그인 없는 자료로 보관하고 연결을 정리할 수 있어요. 저장된 계정별 사본은 유지해요.</p>
                 <button type="button" id="account-resolveRecovery" class="btn">복구 자료를 이 기기에 보관</button>
@@ -225,9 +226,9 @@
                   </div>
                 </form>
                 <form id="account-codeForm" class="account-form" hidden>
-                  <label for="account-code">이메일로 받은 인증번호</label>
+                  <label for="account-code">이메일로 받은 인증번호 (숫자 6~10자리)</label>
                   <div class="account-field-row">
-                    <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,12}" minlength="6" maxlength="12" required disabled>
+                    <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" title="숫자 6~10자리를 입력해 주세요." required disabled>
                     <button type="submit" id="account-codeVerify" class="btn primary" disabled>확인하고 로그인</button>
                   </div>
                   <p id="account-codeDestination" class="muted set-summary"></p>

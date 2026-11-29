@@ -45,6 +45,7 @@
     if (!auth.authenticated) return ['guest', '로그인 없이 사용 중'];
     if (!sync.connected) return ['ready', '로그인 완료 · 자료 연결 전'];
     if (sync.status === 'syncing') return ['syncing', '동기화 중'];
+    if (sync.status === 'partial') return ['waiting', '큰 항목은 이 PC에만 저장됨'];
     if (['offline', 'retry', 'retrying', 'error', 'waiting', 'auth-required'].includes(sync.status)) return ['waiting', '이 PC에 저장됨 · 동기화 연결 대기'];
     if (count(sync.pending)) return ['pending', `이 PC에 저장됨 · 동기화 대기 ${count(sync.pending)}건`];
     return ['connected', '자동 동기화 사용 중'];
@@ -91,6 +92,11 @@
     const validDate = date && Number.isFinite(date.getTime());
     setText('account-lastSync', validDate ? `마지막 동기화: ${date.toLocaleString('ko-KR')}` : '');
     visible('account-lastSync', !!validDate && !!sync.connected);
+    const held = sync.connected && Array.isArray(sync.oversizedItems) ? sync.oversizedItems : [];
+    visible('account-oversized', held.length > 0);
+    const kinds = { events: '일정', todos: '할 일', projects: '목표', categories: '카테고리', goalRecords: '실천 기록', goalDays: '실천일' };
+    const names = held.map(item => `${kinds[item.kind] || '항목'} ‘${item.label}’`).join(', ');
+    setText('account-oversized', held.length ? `${names}의 최신 내용은 크기가 커서 이 PC에만 저장했어요. 내용을 줄이면 자동으로 동기화해요. 다른 항목은 계속 동기화돼요.` : '');
     visible('account-restoreNote', !!sync.connected);
     visible('account-recovery', recovering);
     $('account-resolveRecovery').disabled = busy || typeof api?.resolveRecovery !== 'function';

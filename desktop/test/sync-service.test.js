@@ -4,10 +4,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { createSyncService } = require('../sync-service');
+const { createStore } = require('../store');
+const { defaultCategories } = require('../renderer/sync-core');
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 const clone = x => JSON.parse(JSON.stringify(x));
-const blank = () => ({ events: [], todos: [], projects: [], categories: [], goalRecords: [], goalDays: [], settings: { theme: 'light' } });
+// An uninitialized store has no categories field. An explicit [] records a
+// user's choice to remove every default and is tested separately.
+const blank = () => ({ events: [], todos: [], projects: [], goalRecords: [], goalDays: [], settings: { theme: 'light' } });
 const todo = (id, title) => ({ id, title, done: false });
 const fixtures = [];
 let passed = 0;
@@ -44,8 +48,8 @@ function fakeTimers() {
 function fixture({ backend = server(), initial = blank(), userId = A, authenticated = true, configured = true, dir = null, beforeApply = null, afterNative = null } = {}) {
   dir ||= fs.mkdtempSync(path.join(os.tmpdir(), 'planner-sync-service-'));
   let data = clone(initial), auth = { configured, backendId: configured ? 'https://planner-a.supabase.co' : null, authenticated, user: authenticated ? { id: userId, email: userId === A ? 'a@example.test' : 'b@example.test' } : null };
-  const nativeFile = path.join(dir, 'planner-data.json');
-  fs.writeFileSync(nativeFile, JSON.stringify(data));
+  const store = createStore({ userDataDir: dir });
+  store.save(data);
   let failSave = false, overrideRpc = null, service;
   const listeners = new Set(), states = [], updates = [], timers = fakeTimers();
   const account = {
@@ -55,19 +59,25 @@ function fixture({ backend = server(), initial = blank(), userId = A, authentica
   };
   const deps = {
     userDataDir: dir, account, timers, now: () => Date.UTC(2026, 10, 13, 9),
-    loadData: () => JSON.parse(fs.readFileSync(nativeFile, 'utf8')),
-    saveData: value => { if (failSave) throw Error('Synthetic native write failure'); fs.writeFileSync(nativeFile, JSON.stringify(value)); data = clone(value); return true; },
+    loadData: () => data,
+    saveData: value => { if (failSave) throw Error('Synthetic native write failure'); store.save(value); data = clone(value); return true; },
     onData: (value, meta) => { updates.push({ value: clone(value), meta: clone(meta) }); if (afterNative) afterNative(value, meta, api); }, onState: value => states.push(value),
     beforeApply: async meta => beforeApply ? beforeApply(meta, api) : true,
   };
   const api = {
-    backend, dir, timers, states, updates,
+    backend, dir, timers, states, updates, store,
     get data() { return clone(data); },
     get service() { return service; },
-    userSave(value) { fs.writeFileSync(nativeFile, JSON.stringify(value)); data = clone(value); return service.localSaved(data); },
+    userSave(value) { store.save(value); data = clone(value); return service.localSaved(data); },
     auth(value) { auth = { backendId: 'https://planner-a.supabase.co', ...clone(value) }; for (const fn of listeners) fn(auth); },
     setRpc(fn) { overrideRpc = fn; }, setFailSave(value) { failSave = value; },
-    restart() { service.dispose(); service = createSyncService(deps); service.start(); return service; },
+    restart() {
+      service.dispose();
+      const loaded = store.load();
+      data = loaded.data;
+      service = createSyncService(deps);
+      return service.start({ restoreAccountSnapshot: !!(loaded.recovered || loaded.missing) });
+    },
     close() { service.dispose(); fs.rmSync(dir, { recursive: true, force: true }); },
   };
   service = createSyncService(deps); service.start(); fixtures.push(api); return api;
@@ -100,6 +110,15 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS', name);
     assert.equal(f.data.todos.length, 0); await f.service.syncNow();
     assert.equal(f.backend.calls[0].request.p_ops.length, 0);
     await f.service.disconnect(); assert.equal(f.data.todos[0].title, 'Guest-only note');
+  });
+  await test('Explicitly importing an empty category list keeps it empty when a fresh PC joins', async () => {
+    const backend = server();
+    const a = fixture({ backend, initial: { ...blank(), categories: [] } });
+    await a.service.connect({ importLocal: true }); await a.service.syncNow();
+    const b = fixture({ backend, initial: { ...blank(), categories: defaultCategories() } });
+    await b.service.connect({ importLocal: true }); await b.service.syncNow(); await a.service.syncNow();
+    assert.deepEqual(b.data.categories, []); assert.deepEqual(a.data.categories, []);
+    assert.equal(backend.users.get(A).conflicts.length, 0);
   });
   await test('Two devices automatically pull and merge changes while retaining their own preferences', async () => {
     const backend = server();
@@ -216,6 +235,12 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS', name);
     f.userSave({ ...f.data, todos: [...f.data.todos, todo('last', 'Saved after interrupted switch')] });
     f.restart(); assert(f.data.todos.some(t => t.id === 'last')); assert(f.data.todos.some(t => t.id === 'private'));
     assert.equal(f.service.getState().status, 'recovery-required'); assert.equal(f.service.getState().connected, false);
+    const journalData = clone(f.data), calls = f.backend.calls.length;
+    fs.unlinkSync(f.store.info().dataFile);
+    f.restart(); await f.service.syncNow();
+    assert.deepEqual(f.data, journalData);
+    assert.equal(f.service.getState().status, 'recovery-required');
+    assert.equal(f.backend.calls.length, calls);
     await assert.rejects(f.service.connect(), e => e.code === 'PLANNER_SYNC_RECOVERY');
     await assert.rejects(f.service.resolveRecovery(), e => e.code === 'PLANNER_SYNC_RECOVERY_CHOICE');
     await f.service.resolveRecovery({ keepAsGuest: true });
@@ -308,6 +333,58 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS', name);
     await f.service.syncNow(); assert.equal([...f.timers.pending.values()][0].ms, 10000);
     f.setRpc(null); f.timers.fire(); await f.service.syncNow();
     assert.equal(f.service.getState().status, 'synced'); assert.equal([...f.timers.pending.values()][0].ms, 60000);
+  });
+  await test('Automatic recovery restores account edits before polling and never exports omissions in an old backup', async () => {
+    const backend = server(), a = fixture({ backend }), b = fixture({ backend });
+    await a.service.connect({ importLocal: true });
+    a.store.backupNow();
+    a.userSave({ ...a.data, todos: [todo('shared', 'Already on both devices')] });
+    await a.service.syncNow(); await b.service.connect(); await b.service.syncNow();
+    assert.deepEqual(b.data.todos, a.data.todos);
+    a.userSave({ ...a.data, todos: [...a.data.todos, todo('offline', 'Still on this device')] });
+    const expected = a.data;
+    const file = a.store.info().dataFile;
+    fs.writeFileSync(file, '{incomplete', 'utf8');
+    const journalFile = path.join(a.dir, 'planner-sync-state.json');
+    const journal = fs.readFileSync(journalFile, 'utf8');
+    const calls = backend.calls.length;
+    a.setFailSave(true);
+    assert.throws(() => a.restart(), error => error.code === 'PLANNER_SYNC_RESTORE');
+    await a.service.syncNow();
+    assert.equal(backend.calls.length, calls);
+    assert.equal(fs.readFileSync(journalFile, 'utf8'), journal);
+    a.setFailSave(false); a.restart();
+    assert.deepEqual(a.store.load().data, expected);
+    assert.equal(backend.calls.length, calls);
+    await a.service.syncNow(); await b.service.syncNow();
+    assert.deepEqual(b.data.todos, expected.todos);
+    assert(!backend.calls.slice(calls).flatMap(call => call.request.p_ops).some(op => op.data === null));
+    fs.unlinkSync(file);
+    a.restart();
+    assert.deepEqual(a.data.todos, expected.todos);
+    assert.deepEqual(a.store.load().data.todos, expected.todos);
+  });
+  await test('Settings identify a held item while other changes travel both ways at normal polling cadence', async () => {
+    const backend = server(), a = fixture({ backend }), b = fixture({ backend });
+    const held = { ...todo('long', 'Long note'), memo: '한'.repeat(70000) };
+    a.userSave({ ...a.data, todos: [held, todo('short', 'Outgoing')] });
+    await a.service.connect({ importLocal: true }); await a.service.syncNow(); a.restart();
+    await b.service.connect(); await b.service.syncNow();
+    assert.deepEqual(b.data.todos.map(t => t.id), ['short']);
+    b.userSave({ ...b.data, todos: [...b.data.todos, todo('remote', 'Incoming')] });
+    await b.service.syncNow();
+    const calls = backend.calls.length;
+    const state = await a.service.syncNow();
+    assert.equal(backend.calls.length, calls + 1);
+    assert.equal(state.status, 'partial'); assert.equal(state.pending, 0);
+    assert.deepEqual(state.oversizedItems, [{ kind: 'todos', label: 'Long note' }]);
+    assert.equal([...a.timers.pending.values()][0].ms, 60000);
+    assert.equal(a.data.todos.find(t => t.id === held.id).memo, held.memo);
+    assert(a.data.todos.some(t => t.id === 'remote'));
+    a.userSave({ ...a.data, todos: a.data.todos.map(t => t.id === held.id ? { ...t, memo: 'shorter' } : t) });
+    const done = await a.service.syncNow(); await b.service.syncNow();
+    assert.equal(done.status, 'synced'); assert.deepEqual(done.oversizedItems, []);
+    assert.equal(b.data.todos.find(t => t.id === held.id).memo, 'shorter');
   });
   await test('Failed renderer flush blocks native remote replacement until local saving recovers', async () => {
     let flush = true;

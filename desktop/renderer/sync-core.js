@@ -8,6 +8,26 @@
   const KINDS = Object.freeze(['events', 'todos', 'projects', 'categories', 'goalRecords', 'goalDays']);
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const MAX_REVISION = Number.MAX_SAFE_INTEGER;
+  const MAX_ITEM_BYTES = 200000;
+  // All devices use the same account-scoped SQL receipts when initializing a
+  // virgin account. These v1 seed IDs and their payloads are immutable: a late
+  // initializer then receives the original ACK instead of rewriting a category.
+  const SEED_DEVICE = '00000000-0000-4000-8000-000000000000';
+  const factoryCategories = [
+    { id: 'c-work', name: '업무', color: '#3b82f6' },
+    { id: 'c-personal', name: '개인', color: '#22a06b' },
+    { id: 'c-health', name: '운동', color: '#f59e0b' },
+    { id: 'c-study', name: '공부', color: '#8b5cf6' },
+    { id: 'c-meet', name: '약속', color: '#ec4899' },
+  ];
+  const factoryIds = new Set(factoryCategories.map(category => category.id));
+  const defaultCategories = () => clone(factoryCategories);
+  function seedOperations() {
+    return factoryCategories.map((category, index) => ({
+      opId: '00000000-0000-4000-8000-00000000000' + (index + 1),
+      kind: 'categories', id: category.id, baseRevision: 0, data: clone(category),
+    }));
+  }
   const own = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
   const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -38,6 +58,26 @@
     }
     return count;
   }
+  // PostgreSQL enforces the limit on jsonb::text, which inserts a space
+  // after each comma/colon and expands numbers written in exponential form.
+  function itemBytes(value) {
+    let extra = 0;
+    const json = JSON.stringify(value, (_key, field) => {
+      if (Array.isArray(field)) extra += Math.max(0, field.length - 1);
+      else if (object(field)) extra += Math.max(0, 2 * Object.keys(field).length - 1);
+      else if (typeof field === 'number') {
+        const [digits, exponent] = String(Math.abs(field)).split('e');
+        if (exponent) {
+          const places = digits.replace('.', '').length;
+          const expanded = Number(exponent) < 0 ? 1 - Number(exponent) + places : Math.max(places, 1 + Number(exponent));
+          extra += expanded - (digits.length + 1 + exponent.length);
+        }
+      }
+      return field;
+    });
+    return utf8Length(json) + extra;
+  }
+  const oversized = op => op.data !== null && itemBytes(op.data) > MAX_ITEM_BYTES;
   function validDate(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const date = new Date(value + 'T12:00:00Z');
@@ -59,7 +99,6 @@
   function checkItem(kind, id, data) {
     if (!KINDS.includes(kind) || typeof id !== 'string' || !id.trim() || id.length > 512) throw new Error('Invalid sync item key');
     if (data !== null && itemId(kind, data) !== id) throw new Error('Sync item identifier does not match its data');
-    if (data !== null && utf8Length(JSON.stringify(data)) > 200000) throw new Error('Sync item exceeds 200000 bytes');
     if (data === null) return;
     for (const field of ['title', 'memo']) {
       if (own(data, field) && typeof data[field] !== 'string') throw new Error('Invalid sync text field: ' + field);
@@ -106,9 +145,23 @@
     if ((expected.accountId && input.accountId !== expected.accountId) || (expected.deviceId && input.deviceId !== expected.deviceId))
       throw new Error('Sync journal belongs to another account or device');
     const state = clone(input);
+    if (state.categoryImportChecked !== undefined && typeof state.categoryImportChecked !== 'boolean')
+      throw new Error('Invalid initial category state');
+    if (state.categoryImport) {
+      const { phase, pristine, replay } = state.categoryImport;
+      if (state.categoryImportChecked !== true || !['inspect', 'seed'].includes(phase) || !object(pristine) ||
+          Object.entries(pristine).some(([id, opId]) => !factoryIds.has(id) || !UUID.test(opId)))
+        throw new Error('Invalid initial category import');
+      if (replay) {
+        if (!Array.isArray(replay) || replay.length > 100 || new Set(replay.map(op => op.opId)).size !== replay.length)
+          throw new Error('Invalid initial category retry');
+        replay.forEach(checkOperation);
+      }
+    }
     for (const [key, row] of Object.entries(state.base)) {
       if (!object(row) || key !== keyOf(row.kind, row.id) || !revision(row.revision) || !row.revision) throw new Error('Invalid server baseline');
       checkItem(row.kind, row.id, row.data);
+      if (oversized(row)) throw new Error('Oversized server baseline');
     }
     for (const [key, row] of Object.entries(state.local)) {
       if (!object(row) || key !== keyOf(row.kind, row.id) || row.data === null) throw new Error('Invalid local sync item');
@@ -120,9 +173,12 @@
     }
     if (state.inFlight !== null) {
       const request = state.inFlight;
-      if (!object(request) || request.deviceId !== state.deviceId || !revision(request.cursor) || request.cursor > state.cursor ||
+      const seeding = state.categoryImport?.phase === 'seed';
+      if (!object(request) || request.deviceId !== (seeding ? SEED_DEVICE : state.deviceId) || !revision(request.cursor) || request.cursor > state.cursor ||
           !Number.isInteger(request.limit) || request.limit < 1 || request.limit > 500 || !Array.isArray(request.ops) || request.ops.length > 100)
         throw new Error('Invalid saved in-flight request');
+      if ((seeding && !equal(request.ops, seedOperations())) ||
+          (state.categoryImport?.phase === 'inspect' && request.ops.length)) throw new Error('Invalid initial category request');
       const seen = new Set();
       for (const op of request.ops) {
         checkOperation(op);
@@ -132,21 +188,54 @@
     }
     return state;
   }
-  function createState({ accountId, deviceId, data }) {
+  function initialCategories(state, importCategories = false) {
+    if (state.categoryImportChecked) return;
+    state.categoryImportChecked = true;
+    const pristine = {};
+    const previous = state.inFlight?.ops || [];
+    for (const category of factoryCategories) {
+      const key = keyOf('categories', category.id);
+      const op = previous.find(op => op.kind === 'categories' && op.id === category.id) || state.pending[key];
+      if (!op || op.baseRevision !== 0 || !op.data) continue;
+      if (!state.cursor) importCategories = true;
+      if (equal(op.data, category)) pristine[category.id] = op.opId;
+    }
+    // On upgrade, a partially sent import may already have a cursor while
+    // unchanged defaults are still queued behind the user's other items.
+    if (!importCategories && !Object.keys(pristine).length) return;
+    const initial = { phase: 'inspect', pristine };
+    if (state.inFlight) {
+      // A pre-upgrade request may already have committed. Preserve the exact
+      // IDs of real edits for replay. Its factory writes only need a read.
+      initial.replay = previous.filter(op => {
+        if (op.kind !== 'categories' || pristine[op.id] !== op.opId) return true;
+        const key = keyOf(op.kind, op.id);
+        if (!state.pending[key]) state.pending[key] = op;
+        return false;
+      });
+      state.inFlight = null;
+    }
+    state.categoryImport = initial;
+  }
+  function createState({ accountId, deviceId, data, importCategories = false }) {
     if (!UUID.test(accountId) || !UUID.test(deviceId)) throw new Error('Account and device UUIDs are required');
     const state = { schemaVersion: 1, accountId, deviceId, cursor: 0, base: {}, local: {}, pending: {}, inFlight: null, conflictIds: [] };
-    return stage(state, data || {});
+    const staged = stage(state, data || {});
+    initialCategories(staged, importCategories);
+    return staged;
   }
   function stage(input, data) {
     const state = validateState(input), next = extract(data);
     const flightKeys = new Set((state.inFlight?.ops || []).map(op => keyOf(op.kind, op.id)));
+    if (state.categoryImport) for (const id of factoryIds) flightKeys.add(keyOf('categories', id));
+    for (const op of state.categoryImport?.replay || []) flightKeys.add(keyOf(op.kind, op.id));
     for (const key of new Set([...Object.keys(state.local), ...Object.keys(next)])) {
       const before = own(state.local, key) ? state.local[key].data : null;
       const after = own(next, key) ? next[key].data : null;
       if (equal(before, after)) continue;
       const row = next[key] || state.local[key], base = state.base[key];
       if (!flightKeys.has(key) && equal(after, base?.data ?? null)) delete state.pending[key];
-      else state.pending[key] = { opId: uuid(), kind: row.kind, id: row.id, baseRevision: base?.revision || 0, data: after };
+      else state.pending[key] = { opId: uuid(), kind: row.kind, id: row.id, baseRevision: state.pending[key]?.baseRevision ?? base?.revision ?? 0, data: after };
     }
     state.local = next;
     return state;
@@ -154,11 +243,29 @@
   function prepare(input, { limit = 100 } = {}) {
     const state = validateState(input);
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error('Invalid sync page limit');
+    initialCategories(state);
+    if (state.categoryImport && !state.inFlight) {
+      const seeding = state.categoryImport.phase === 'seed';
+      state.inFlight = { deviceId: seeding ? SEED_DEVICE : state.deviceId, cursor: state.cursor,
+        ops: seeding ? seedOperations() : [], limit };
+    }
+    if (state.inFlight) {
+      // Older clients counted compact JSON. Keep the same operation IDs for
+      // eligible retries, even when one member could never fit the SQL limit.
+      state.inFlight.ops = state.inFlight.ops.filter(op => {
+        if (!oversized(op)) return true;
+        const key = keyOf(op.kind, op.id);
+        if (!state.pending[key]) state.pending[key] = op;
+        return false;
+      });
+    }
     if (!state.inFlight) {
       const keys = [];
       let bytes = 512; // RPC field names, UUID, cursor and array punctuation.
       for (const key of Object.keys(state.pending)) {
-        const nextBytes = utf8Length(JSON.stringify(state.pending[key])) + 1;
+        const op = state.pending[key];
+        if (oversized(op)) continue;
+        const nextBytes = utf8Length(JSON.stringify(op)) + 1;
         if (keys.length >= 100 || bytes + nextBytes > 3 * 1024 * 1024) break;
         keys.push(key); bytes += nextBytes;
       }
@@ -193,12 +300,47 @@
     for (const row of response.changes) {
       if (!object(row) || !revision(row.revision) || row.revision <= previous || row.revision > response.cursor) throw new Error('Invalid ordered server change');
       checkItem(row.kind, row.id, row.data);
+      if (oversized(row)) throw new Error('Oversized server change');
       previous = row.revision;
       const key = keyOf(row.kind, row.id);
       if (!state.base[key] || state.base[key].revision < row.revision) state.base[key] = clone(row);
     }
     if (response.cursor !== previous || (response.hasMore && !response.changes.length)) throw new Error('Sync cursor does not match its change page');
+    const initial = state.categoryImport;
+    let replayRequest = null;
+    if (initial && (initial.phase !== 'inspect' || !response.hasMore)) {
+      if (initial.phase === 'inspect' && response.cursor === 0) {
+        initial.phase = 'seed';
+        // An empty account has no previous commits to replay. Rebase actual
+        // user choices (including previously removed defaults) on the shared
+        // seed receipts so concurrent first connections cannot resurrect them.
+        for (const op of initial.replay || []) {
+          const key = keyOf(op.kind, op.id);
+          if (!state.pending[key]) state.pending[key] = op;
+        }
+        delete initial.replay;
+        for (const id of factoryIds) {
+          const key = keyOf('categories', id);
+          if (!state.local[key] && !state.pending[key])
+            state.pending[key] = { opId: uuid(), kind: 'categories', id, baseRevision: 0, data: null };
+        }
+      } else {
+        // On a populated account even an absent default is significant. Drop
+        // untouched factory inputs. Genuine edits during the read have new IDs.
+        for (const [id, opId] of Object.entries(initial.pristine)) {
+          const key = keyOf('categories', id);
+          if (state.pending[key]?.opId !== opId) continue;
+          delete state.pending[key];
+          delete state.local[key];
+        }
+        if (initial.replay?.length)
+          replayRequest = { deviceId: state.deviceId, cursor: response.cursor, ops: initial.replay, limit: request.limit };
+        delete state.categoryImport;
+      }
+    }
+    const replayKeys = new Set((initial?.replay || []).map(op => keyOf(op.kind, op.id)));
     for (const [key, base] of Object.entries(state.base)) {
+      if (replayKeys.has(key)) continue;
       if (state.pending[key]) {
         if (equal(state.pending[key].data, base.data)) delete state.pending[key];
         else continue;
@@ -207,7 +349,7 @@
       else state.local[key] = { kind: base.kind, id: base.id, data: clone(base.data) };
     }
     state.cursor = response.cursor;
-    state.inFlight = null;
+    state.inFlight = replayRequest;
     return state;
   }
   function materialize(input, localData = {}) {
@@ -219,6 +361,17 @@
   function pendingCount(input) {
     const state = validateState(input);
     return Object.keys(state.pending).length + (state.inFlight?.ops.length || 0);
+  }
+  function pendingSummary(state) {
+    const flight = state.categoryImport?.phase === 'seed' ? [] : state.inFlight?.ops || [];
+    const ops = [...Object.values(state.pending), ...flight, ...(state.categoryImport?.replay || [])];
+    const held = ops.filter(oversized);
+    return {
+      total: ops.length, sendable: ops.length - held.length,
+      oversizedItems: held.map(({ kind, data }) => ({
+        kind, label: String(data.title || data.name || data.date || '이름 없음').slice(0, 64),
+      })),
+    };
   }
   function mergeVisible(baseData, remoteData, localData) {
     const base = extract(baseData), remote = extract(remoteData), local = extract(localData);
@@ -250,5 +403,5 @@
     for (const row of Object.values(merged)) out[row.kind].push(clone(row.data));
     return out;
   }
-  return Object.freeze({ KINDS, createState, validateState, stage, prepare, accept, materialize, pendingCount, mergeVisible });
+  return Object.freeze({ KINDS, defaultCategories, createState, validateState, stage, prepare, accept, materialize, pendingCount, pendingSummary, mergeVisible });
 });

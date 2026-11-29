@@ -56,9 +56,9 @@ Windows가 백그라운드 앱의 포커스를 거부하면 작업 표시줄에 
 ### 이메일 인증번호
 
 1. Supabase 이메일 공급자와 신규 가입 허용 범위를 확인합니다.
-2. 인증 메일의 Magic Link 및 신규 가입 확인 템플릿에 `{{ .Token }}`을 표시하여 앱에 넣을 인증번호를 받을 수 있게 합니다. 기본 템플릿이 링크만 보여 준다면 번호 방식으로 사용할 수 없습니다.
-3. 기본 메일 발송의 수신자·발송 제한을 확인하고 실제 베타 사용자에게 필요한 경우 SMTP를 설정합니다. 이 설정도 대시보드에서 관리합니다.
-4. 앱에서 이메일로 번호를 요청하고 받은 번호로 로그인합니다. 같은 메일에 대한 연속 요청은 앱에서 잠시 제한하고 서버 제한도 따릅니다. 이번 검사에서 실제 메일은 보내지 않았습니다.
+2. **Authentication → Emails**에 ‘Set up custom SMTP to edit templates’가 표시되면 **Set up SMTP**에서 발송 서비스를 먼저 연결합니다. 발송 자격 증명은 운영 대시보드에 입력합니다. 베타 사용자를 초대하기 전에 메일 서비스의 수신자 제한과 발송 한도를 확인합니다.
+3. **Magic Link**와 **Confirm signup** 템플릿 본문에 `{{ .Token }}`을 넣고 저장합니다. 기존 사용자와 신규 사용자 모두 메일에서 앱에 입력할 숫자 인증번호를 확인할 수 있어야 합니다.
+4. 앱에서 이메일로 번호를 요청하고 받은 숫자 6~10자리를 그대로 입력합니다. 같은 메일에 대한 연속 요청은 앱에서 잠시 제한하고 서버 제한도 따릅니다. 이번 검사에서 실제 메일은 보내지 않았습니다.
 
 참고: [Google 공급자](https://supabase.com/docs/guides/auth/social-login/auth-google), [인증 리디렉션](https://supabase.com/docs/guides/auth/redirect-urls), [이메일 인증](https://supabase.com/docs/guides/auth/auth-email-passwordless).
 

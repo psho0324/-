@@ -24,6 +24,17 @@ let passed = 0;
   async function conflicts() {
     return (await db.query('select public.planner_sync_list_conflicts() as value')).rows[0].value;
   }
+  async function newAccount() {
+    const id = crypto.randomUUID();
+    await db.exec('reset role');
+    await db.query('insert into auth.users values ($1)', [id]);
+    await as(id);
+    return id;
+  }
+  async function exchange(prepared) {
+    const { ops, cursor, limit, deviceId } = prepared.request;
+    return S.accept(prepared.state, await sync(ops, cursor, limit, deviceId));
+  }
   try {
     await db.exec(`create role anon nologin; create role authenticated nologin; create schema auth;
       create table auth.users(id uuid primary key);
@@ -159,6 +170,42 @@ let passed = 0;
         assert(Buffer.byteLength(JSON.stringify(response)) < 4 * 1024 * 1024);
       }
       assert.equal(received, rows.length); assert.equal(response.cursor, 20);
+    });
+    await test('Client and SQL agree at the exact item byte limit including Korean text and exponent notation', async () => {
+      const id = await newAccount();
+      const item = { id: 'size-limit', title: '연습', memo: '', extra: [1e-7, -1.25e21, '쉼표, 콜론: 🌱'] };
+      const bytes = (await db.query('select octet_length($1::jsonb::text) as size', [JSON.stringify(item)])).rows[0].size;
+      item.memo = 'x'.repeat(200000 - bytes);
+      let state = S.createState({ accountId: id, deviceId: crypto.randomUUID(), data: { todos: [item] } });
+      const atLimit = S.prepare(state);
+      assert.equal(atLimit.request.ops.length, 1);
+      state = await exchange(atLimit);
+      const larger = { ...item, memo: item.memo + 'x' }, small = { id: 'normal', title: '짧은 할 일' };
+      await assert.rejects(sync([operation('todos', larger.id, larger)]), /planner_invalid_item_data/);
+      const aboveLimit = S.prepare(S.stage(state, { todos: [larger, small] }));
+      assert.deepEqual(aboveLimit.request.ops.map(op => op.id), [small.id]);
+      state = await exchange(aboveLimit);
+      assert.equal(S.pendingSummary(state).oversizedItems.length, 1);
+      const short = { ...item, memo: '줄였어요' };
+      state = await exchange(S.prepare(S.stage(state, { todos: [short, small] })));
+      assert.equal(S.pendingCount(state), 0);
+      const rows = (await sync()).changes;
+      assert.deepEqual(rows.find(row => row.id === item.id).data, short);
+      assert.deepEqual(rows.find(row => row.id === small.id).data, small);
+    });
+    await test('Concurrent first imports reuse SQL receipts and preserve removed defaults after a lost response', async () => {
+      const id = await newAccount(), stock = S.defaultCategories();
+      const firstRead = categories => S.prepare(S.createState({ accountId: id, deviceId: crypto.randomUUID(), data: { categories } }));
+      let a = await exchange(firstRead(stock.slice(0, 2)));
+      const delayed = S.prepare(await exchange(firstRead(stock)));
+      a = await exchange(S.prepare(a));
+      const renamed = { ...stock[0], name: '동아리' };
+      a = await exchange(S.prepare(S.stage(a, { categories: [renamed] })));
+      await sync(delayed.request.ops, delayed.request.cursor, delayed.request.limit, delayed.request.deviceId);
+      const b = await exchange(S.prepare(S.validateState(JSON.parse(JSON.stringify(delayed.state)))));
+      assert.deepEqual(S.materialize(a).categories, [renamed]);
+      assert.deepEqual(S.materialize(b).categories, [renamed]);
+      assert.equal(a.cursor, b.cursor); assert.deepEqual(await conflicts(), []);
     });
     console.log(passed + ' private planner SQL checks passed');
   } finally { await db.close(); }

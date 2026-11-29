@@ -27,7 +27,7 @@ function fixture(options={}){
     restore(){this.minimized=false;calls.push(['window-restore'])}show(){this.visible=true;calls.push(['window-show'])}hide(){this.visible=false}focus(){this.focused=!options.denyFocus;calls.push(['window-focus'])}
   }
   const trusted=()=>({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame});
-  const store={load:()=>({data}),save:next=>{calls.push(['save']);saved=next},backupIfNeeded(){},backupNow:()=>{calls.push(['backup']);if(backupFails)throw Error('synthetic backup failure')},listBackups:()=>[],info:()=>({custom,dataDir:dir,backupDir:path.join(dir,'backups')}),inspectDir:()=>({ok:true,hasData:false}),useDir:(...args)=>{calls.push(['useDir',...args]);custom=true;return saved},restoreBackup:()=>saved,checkExternal:()=>null};
+  const store={load:()=>({data,...options.loadResult}),save:next=>{calls.push(['save']);saved=next},backupIfNeeded(){},backupNow:()=>{calls.push(['backup']);if(backupFails)throw Error('synthetic backup failure')},listBackups:()=>[],info:()=>({custom,dataDir:dir,backupDir:path.join(dir,'backups')}),inspectDir:()=>({ok:true,hasData:false}),useDir:(...args)=>{calls.push(['useDir',...args]);custom=true;return saved},restoreBackup:()=>saved,checkExternal:()=>null};
   const authMethods={
     signInGoogle:async()=>{calls.push(['google']);throw Object.assign(Error('SYNTHETIC-RAW-SECRET'),{code:'ACCOUNT_SETUP'})},
     cancelSignIn:()=>{calls.push(['cancel']);return {...authState}},
@@ -37,7 +37,7 @@ function fixture(options={}){
     rpc:async(...args)=>{calls.push(['rpc',...args]);return []},
   };
   const syncMethods={connect:async value=>{calls.push(['connect',value])},syncNow:async()=>{calls.push(['sync'])},disconnect:async()=>{calls.push(['disconnect'])},resolveRecovery:async value=>{calls.push(['recovery',value])}};
-  const sync={getState:()=>({...syncState}),start:()=>calls.push(['sync-start']),localSaved:()=>calls.push(['localSaved']),dispose:()=>calls.push(['sync-dispose']),...Object.fromEntries(Object.keys(syncMethods).map(name=>[name,(...args)=>syncMethods[name](...args)]))};
+  const sync={getState:()=>({...syncState}),start:args=>calls.push(['sync-start',args?.restoreAccountSnapshot,windows.length]),localSaved:()=>calls.push(['localSaved']),dispose:()=>calls.push(['sync-dispose']),...Object.fromEntries(Object.keys(syncMethods).map(name=>[name,(...args)=>syncMethods[name](...args)]))};
   class Notification{static isSupported(){return true}on(){}show(){calls.push(['notice'])}}
   const dialog={showMessageBox:async()=>({response:1}),showOpenDialog:async()=>{calls.push(['folder-dialog']);return options.openDialog?options.openDialog():{canceled:true,filePaths:[]}},showSaveDialog:async()=>{calls.push(['save-dialog']);return options.saveDialog?options.saveDialog():{canceled:true}}};
   const electron={app,BrowserWindow:Window,Notification,Tray:class{setToolTip(){}setContextMenu(){}on(){}},Menu:{buildFromTemplate:value=>value},nativeImage:{createFromPath:()=>({resize:()=>({})})},ipcMain:{handle:(name,fn)=>{rawHandlers[name]=fn},on:(name,fn)=>{rawListeners[name]=fn}},dialog,shell:{openPath:async()=>'',openExternal:async()=>{calls.push(['external-open'])}},safeStorage:{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()},powerMonitor:new EventEmitter()};
@@ -65,6 +65,14 @@ function fixture(options={}){
 let passed=0,failed=0;
 async function test(name,run){try{await run();passed++;console.log('PASS',name)}catch(error){failed++;console.error('FAIL',name,'\n',error.stack)}}
 (async()=>{
+  await test('Startup checks backup recovery and missing files before opening the editable window', async () => {
+    for (const [loadResult, restore] of [[{}, false], [{ recovered: 'synthetic-backup.json' }, true], [{ missing: true }, true]]) {
+      const f = fixture({ loadResult });
+      await tick();
+      assert.deepEqual(f.calls.find(call => call[0] === 'sync-start'), ['sync-start', restore, 0]);
+      assert.equal(f.windows.length, 1);
+    }
+  });
   await test('Private test build creates a separate profile before its lock and skips startup/update APIs',async()=>{
     const f=fixture({testBuild:true,packaged:true,platform:'win32'});await tick();
     const isolated=path.join(f.dir,'my-planner-account-test');assert(fs.statSync(isolated).isDirectory());

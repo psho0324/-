@@ -162,6 +162,16 @@ async function scenario(name, options, run) {
     assert.deepEqual(await page.evaluate(() => window.__calls), []);
     await page.locator('#account-email').fill('first@example.invalid'); await page.locator('#account-emailSend').click();
     await page.locator('#account-codeForm').waitFor({ state: 'visible' });
+    const codeField = page.locator('#account-code');
+    for (const [value, expected] of [['12345', false], ['123456', true], ['0123456789', true], ['12345678901', false], ['12345a', false]]) {
+      await codeField.fill(value);
+      assert.equal(await codeField.inputValue(), value);
+      assert.equal(await codeField.evaluate(input => input.checkValidity()), expected);
+      if (!expected) {
+        await page.locator('#account-codeVerify').click();
+        assert(!(await page.evaluate(() => window.__calls.some(call => call.method === 'verify'))));
+      }
+    }
     await page.locator('#account-code').fill('123456');
     await page.locator('#account-email').fill('second@example.invalid');
     assert(await page.locator('#account-codeForm').isHidden()); assert.equal(await page.locator('#account-code').inputValue(), '');
@@ -187,6 +197,17 @@ async function scenario(name, options, run) {
     assert(await page.locator('#toast').isHidden());
     assert(await page.locator('#account-lastSync').isVisible());
     assert.deepEqual(await page.evaluate(() => window.__calls), []);
+  });
+  await scenario('Settings identify a local-only oversized item until it can sync', { state: connected }, async page => {
+    const label = '연습 메모 <b>1</b>';
+    await page.evaluate(state => window.__emitAccount(state), {
+      ...connected, sync: { ...connected.sync, status: 'partial', oversizedItems: [{ kind: 'todos', label }] },
+    });
+    assert.match(await page.locator('#account-status').innerText(), /이 PC에만 저장/);
+    assert((await page.locator('#account-oversized').innerText()).includes(label));
+    assert.equal(await page.locator('#account-oversized b').count(), 0);
+    await page.evaluate(state => window.__emitAccount(state), connected);
+    assert(await page.locator('#account-oversized').isHidden());
   });
   await scenario('Expired login leaves local tasks usable and does not request a fresh import', { state: { ...connected, auth: { ...connected.auth, authenticated: false, needsLogin: true } } }, async page => {
     assert.match(await page.locator('#account-status').innerText(), /다시 로그인/);
