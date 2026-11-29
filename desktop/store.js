@@ -85,6 +85,21 @@ function createStore({ userDataDir, now = () => new Date(), keep = KEEP_BACKUPS 
     lastText = text;
   }
 
+  // 마지막으로 읽거나 쓴 뒤 파일 내용이 바뀌었으면(동기화 폴더로 다른 PC의 새 파일이 도착한 경우 등)
+  // 덮어쓰기 전에 그 내용을 이 PC의 백업 폴더에 남깁니다. 동기화 프로그램이 수정 시각을 보존할 수 있어
+  // 시각·크기가 아니라 내용으로 비교합니다. 반환: 만든 백업 이름 또는 null
+  function backupChangedFile(file) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf-8'); } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error; // 읽지 못한 내용을 확인 없이 덮어쓰지 않도록 저장을 멈춥니다.
+    }
+    if (text === lastText) return null;
+    try { if (!isPlannerData(JSON.parse(text))) return null; } catch { return null; } // 깨진 내용은 백업하지 않음
+    const d = now();
+    return writeUniqueBackup(`planner-${dateKey(d)}-${timeKey(d)}.json`, text);
+  }
+
   // 반환: { data, recovered } — recovered는 파일이 깨져서 복구한 백업 이름
   function readDataFile(file) {
     let text = null;
@@ -121,8 +136,10 @@ function createStore({ userDataDir, now = () => new Date(), keep = KEEP_BACKUPS 
   function save(data) {
     const file = dataFile();
     const text = JSON.stringify(data, null, 2);
+    const backup = backupChangedFile(file); // 저장 직전에 도착한 다른 PC의 변경을 잃지 않도록
     atomicWrite(file, text);
     remember(file, text);
+    return backup;
   }
 
   // 다른 PC(동기화 폴더)나 다른 프로그램이 파일을 바꿨으면 새 내용을, 아니면 null.

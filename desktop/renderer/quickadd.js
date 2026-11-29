@@ -1,5 +1,5 @@
 // 빠른 입력: "내일 오후 3시 치과 1시간 #업무" 같은 한 줄을 일정/할 일로 바꿉니다.
-// parse(text, now, categories) → { kind: 'event'|'todo', title, date, allDay, timeType, start, end, categoryId, priority, empty }
+// parse(text, now, categories, { weekStart: 0(일)|1(월) }) → { kind: 'event'|'todo', title, date, allDay, timeType, start, end, categoryId, priority, empty }
 //   event: timeType=point(시각만, start=end) | range(기간) | allDay(종일, start=end=date)
 //   todo : date(마감일, 없으면 null)
 (function (root) {
@@ -12,6 +12,8 @@
   // 시(1~12 또는 24시간)와 오전/오후 말머리로 하루 중 분(minute)을 정합니다.
   function toMinutes(h, mer, min) {
     let hh = h;
+    // "밤 12시"는 그날 밤 자정(다음 날 00:00), "밤 1~4시"는 그날 밤이 지난 새벽(다음 날)입니다.
+    if (mer === '밤' && (hh === 12 || (hh >= 1 && hh <= 4))) return 1440 + (hh % 12) * 60 + min;
     if (mer === '오후' || mer === '저녁' || mer === '밤') { if (hh < 12) hh += 12; }
     else if (mer === '점심') { if (hh < 11) hh += 12; }
     else if (mer === '오전' || mer === '아침' || mer === '새벽') { if (hh === 12) hh = 0; }
@@ -19,7 +21,8 @@
     return hh * 60 + min;
   }
 
-  function parse(input, now = new Date(), cats = []) {
+  function parse(input, now = new Date(), cats = [], options = {}) {
+    const weekStart = Number(options && options.weekStart) === 1 ? 1 : 0; // 설정의 주 시작일(기본 일요일)
     let rest = ` ${String(input || '').trim()} `;
     const out = { kind: null, title: '', date: null, allDay: false, timeType: null, start: null, end: null, categoryId: null, priority: 1, empty: false };
     const take = (re) => { const m = rest.match(re); if (m) rest = rest.replace(m[0], ' '); return m; };
@@ -128,8 +131,9 @@
     else if ((m = take(/(\d+)\s*일\s*(뒤|후)/))) date = addDays(today, +m[1]);
     else if ((m = take(/(\d+)\s*주\s*(뒤|후)/))) date = addDays(today, +m[1] * 7);
     else if ((m = take(/(이번|다음|다다음)\s*주\s*([일월화수목금토])\s*요일?/))) {
-      const base = addDays(today, -today.getDay() + { 이번: 0, 다음: 7, 다다음: 14 }[m[1]]);
-      date = addDays(base, DOW.indexOf(m[2]));
+      // 주의 첫날(설정의 주 시작일)부터 셉니다. 월요일 시작이면 "이번주 일요일"은 다가오는 일요일입니다.
+      const base = addDays(today, -((today.getDay() - weekStart + 7) % 7) + { 이번: 0, 다음: 7, 다다음: 14 }[m[1]]);
+      date = addDays(base, (DOW.indexOf(m[2]) - weekStart + 7) % 7);
     } else if ((m = take(/(이번|다음)\s*달\s*(\d{1,2})\s*일/))) {
       const mo = today.getMonth() + (m[1] === '다음' ? 1 : 0);
       const targetMonth = new Date(today.getFullYear(), mo, 1);

@@ -113,4 +113,16 @@ const days = (occs) => occs.map((o) => fmtDate(o.start));
   }
 }
 
+// 12) 반복 없는 일정은 예전 반복의 예외 날짜가 남아 있어도 그대로 보입니다.
+//     (첫 회차를 지운 뒤 반복을 끄면 시작 날짜가 예외 날짜와 같아져 일정이 사라지던 문제)
+{
+  const ev = { id:'repeat-off', start:'2026-11-11T10:00', end:'2026-11-11T11:00', repeat:'none', exceptions:['2026-11-11'] };
+  assert.deepStrictEqual(days(occurrencesInRange(ev, new Date(2026,10,1), new Date(2026,11,1))), ['2026-11-11']);
+  const legacy = { ...ev, repeat: undefined };
+  assert.deepStrictEqual(days(occurrencesInRange(legacy, new Date(2026,10,11), new Date(2026,10,12))), ['2026-11-11']);
+  // 반복 일정의 예외는 계속 적용됩니다.
+  const weekly = { ...ev, repeat:'weekly' };
+  assert.deepStrictEqual(days(occurrencesInRange(weekly, new Date(2026,10,1), new Date(2026,11,1))), ['2026-11-18','2026-11-25']);
+}
+
 console.log('recurrence tests passed');

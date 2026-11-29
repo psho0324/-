@@ -81,4 +81,25 @@ for (const text of [
   assert(result.error.length > 0);
   n++;
 }
+// 밤 12시는 그날 밤 자정(다음 날 00:00), 밤 1~4시는 그날 밤이 지난 새벽입니다.
+t('밤 12시 야식', { kind: 'event', title: '야식', date: '2026-11-05', start: '2026-11-05T00:00', timeType: 'point' });
+t('내일 밤 12시 통화', { kind: 'event', title: '통화', start: '2026-11-06T00:00' });
+t('밤 2시 알람', { kind: 'event', title: '알람', start: '2026-11-05T02:00' });
+t('밤 1시~4시 작업', { kind: 'event', title: '작업', start: '2026-11-05T01:00', end: '2026-11-05T04:00', timeType: 'range' });
+t('밤 12시~2시 정비', { kind: 'event', title: '정비', start: '2026-11-05T00:00', end: '2026-11-05T02:00' });
+t('밤 10시 산책', { kind: 'event', start: '2026-11-04T22:00' });   // 기존 밤 시각은 그대로
+// 이번주/다음주 + 요일은 설정의 주 시작일을 따릅니다. 기준일 2026-11-04(수).
+const tw = (input, weekStart, date) => {
+  const r = parse(input, NOW, cats, { weekStart });
+  assert.strictEqual(r.date, date, `"${input}" (주 시작 ${weekStart ? '월' : '일'}) → ${r.date} (기대 ${date})`);
+  n++; console.log(`PASS ${input} / 주 시작 ${weekStart ? '월' : '일'}`);
+};
+tw('이번주 일요일 등산', 1, '2026-11-08'); // 월요일 시작: 다가오는 일요일
+tw('이번주 일요일 등산', 0, '2026-11-01'); // 일요일 시작: 이번 주 첫날
+tw('다음주 일요일 등산', 1, '2026-11-15');
+tw('다음주 일요일 등산', 0, '2026-11-08');
+tw('이번주 월요일 회의', 1, '2026-11-02');
+tw('다음주 월요일 회의', 1, '2026-11-09');
+tw('다다음주 토요일 여행', 1, '2026-11-21');
+assert.strictEqual(parse('이번주 일요일 등산', NOW, cats).date, '2026-11-01', '설정을 주지 않으면 기존처럼 일요일 시작'); n++;
 console.log(`\n${n} passed`);

@@ -76,7 +76,10 @@
       Date.UTC(end0.getFullYear(), end0.getMonth(), end0.getDate()) -
       Date.UTC(base.getFullYear(), base.getMonth(), base.getDate())
     ) / 864e5)) : null;
-    const skip = new Set(ev.exceptions || []);
+    const repeating = !!ev.repeat && ev.repeat !== 'none';
+    // 건너뛸 회차는 반복 일정에만 의미가 있습니다. 반복을 끈 일정에 예전 예외 날짜가 남아 있어도
+    // 일정 자체를 숨기지 않습니다(달력·검색·알림 모두 이 함수를 씁니다).
+    const skip = new Set(repeating && Array.isArray(ev.exceptions) ? ev.exceptions : []);
     const out = [];
 
     const push = (s) => {
@@ -89,7 +92,7 @@
       out.push({ start: s, end: e, key: ev.id + '|' + fmtDate(s) });
     };
 
-    if (!ev.repeat || ev.repeat === 'none') {
+    if (!repeating) {
       push(base);
       return out;
     }

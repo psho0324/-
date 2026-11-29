@@ -131,9 +131,37 @@ test('Monthly end-of-month recurrence produces a valid reminder', () => {
   const f=fixture({clock:local(10,0,28,1),data:{events:[event('monthly',local(10,0,31,0),{repeat:'monthly'})],settings:{}}});
   f.scheduler.tick(); assert.equal(f.notices.length,1); assert.equal(f.notices[0].notice.start.getDate(),28);
 });
+const allDay = (id, day, extra = {}) => event(id, local(0, 0, day), { allDay:true, start:`2026-11-${day}`, end:`2026-11-${day}`, ...extra });
 test('All-day reminders use the local calendar date and no network', () => {
-  const f=fixture({clock:local(0),data:{events:[event('all-day',local(0),{allDay:true,start:'2026-11-13',end:'2026-11-13'})],settings:{}}});
+  const f=fixture({clock:local(9),data:{events:[allDay('all-day',13)],settings:{}}});
   f.scheduler.tick(); assert.equal(f.notices.length,1); assert.match(f.notices[0].notice.body,/2026.11.13 종일 일정/);
+});
+test('All-day reminders fire at 09:00 local time instead of midnight', () => {
+  const f=fixture({clock:local(0),data:{events:[allDay('morning',13)],settings:{}}});
+  f.scheduler.tick(); assert.equal(f.notices.length,0,'no midnight notice');
+  f.setTime(local(8,59)); f.scheduler.tick(); assert.equal(f.notices.length,0);
+  f.setTime(local(9)); f.scheduler.tick(); assert.equal(f.notices.length,1);
+  assert.equal(f.notices[0].notice.alertAt.getTime(),local(9)); assert.equal(f.notices[0].notice.missed,false);
+});
+test('A missed all-day reminder is shown once later the same day', () => {
+  const f=fixture({clock:local(15),data:{events:[allDay('late',13)],settings:{}}}); // PC가 오후 3시에 켜짐
+  f.scheduler.tick(); assert.equal(f.notices.length,1); assert.equal(f.notices[0].notice.missed,true);
+  assert.match(f.notices[0].notice.body,/놓친 알림.*09:00/);
+  f.setTime(local(23,59)); f.scheduler.tick(); assert.equal(f.notices.length,1,'only once');
+  const restarted=fixture({clock:local(16),saved:f.saved,data:{events:[allDay('late',13)],settings:{}}});
+  restarted.scheduler.tick(); assert.equal(restarted.notices.length,0,'not again after restart');
+});
+test('A missed all-day reminder is not shown after its day has ended', () => {
+  const f=fixture({clock:local(0,30,14),data:{events:[allDay('yesterday',13)],settings:{}}});
+  f.scheduler.tick(); assert.equal(f.notices.length,0);
+});
+test('A one-day-before all-day reminder uses 09:00 of the previous day', () => {
+  const f=fixture({clock:local(8,59,12),data:{events:[allDay('advance',13,{reminder:1440})],settings:{}}});
+  f.scheduler.tick(); assert.equal(f.notices.length,0);
+  f.setTime(local(9,0,12)); f.scheduler.tick(); assert.equal(f.notices.length,1);
+  assert.equal(f.notices[0].notice.alertAt.getTime(),local(9,0,12));
+  const missed=fixture({clock:local(20,0,12),data:{events:[allDay('advance',13,{reminder:1440})],settings:{}}});
+  missed.scheduler.tick(); assert.equal(missed.notices.length,1); assert.equal(missed.notices[0].notice.missed,true);
 });
 test('Clock moving backwards cannot repeat an already shown trigger', () => {
   const f=fixture(); f.scheduler.tick(); f.setTime(local(9,59)); assert.equal(f.scheduler.tick().clockMovedBackwards,true);
@@ -172,5 +200,9 @@ test('Expired remembered keys are pruned and disposal cancels outstanding OS han
 test('Invalid scheduler limits are rejected explicitly', () => {
   assert.throws(()=>createReminderScheduler({getData:()=>({}),notify:()=>{},maxPerTick:0}),/Invalid/);
   assert.throws(()=>createReminderScheduler({getData:()=>({}),notify:()=>{},catchUpMs:Infinity}),/Invalid/);
+});
+test('A repeat-off event keeps its reminder even if an old skipped-occurrence date matches its start', () => {
+  const f = fixture({data:{events:[event('repeat-off', local(), {exceptions:['2026-11-13']})],settings:{}}});
+  f.scheduler.tick(); assert.equal(f.notices.length,1);
 });
 console.log(`${passed} offline reminder checks passed`);

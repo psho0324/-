@@ -34,6 +34,7 @@ async function scenario(name, fixture, run, native = false) {
         resetFolder: async () => { throw Error('Synthetic reset failure'); },
         restoreBackup: async () => { throw Error('Synthetic restore failure'); },
         onExternalChange: () => {},
+        onSaveBackup: cb => { window.__saveBackup = cb; },
       };
     } else localStorage.setItem('planner-data', JSON.stringify(fixture));
   }, {fixture, native});
@@ -90,6 +91,68 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#eventForm button[type="submit"]').click();
     assert(await page.locator('.chip.done', {hasText:'Completed synthetic event'}).count());
   });
+  await scenario('Turning repeat off after deleting the first occurrence keeps the event in calendar and search', {
+    // 지난 비반복 일정은 '밀린 일'로 달력에서 빠지므로 실행 날짜와 무관하도록 추적 시작일을 미래로 둡니다.
+    ...blank(), settings:{taskTrackingSince:'2099-01-01'},
+    events:[{id:'w1',title:'Synthetic weekly event',start:'2026-11-11T10:00',end:'2026-11-11T11:00',repeat:'weekly',repeatInterval:1,exceptions:[]}],
+  }, async page => {
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    const chips = page.locator('.chip', {hasText:'Synthetic weekly event'});
+    const shown = await chips.count();
+    await chips.first().click(); // 11/11 첫 회차
+    await page.locator('#ev-delete-one').click();
+    assert.equal(await chips.count(), shown - 1);
+    await chips.first().click(); // 11/18 회차에서 반복 끄기
+    await page.locator('#ev-repeat').selectOption('none');
+    await page.locator('#eventForm button[type="submit"]').click();
+    assert.equal(await chips.count(), 1, 'Event disappeared after turning repeat off');
+    await page.locator('#searchBox').fill('Synthetic weekly');
+    assert.equal(await chips.count(), 1, 'Event missing from search');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].repeat === 'none');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0].exceptions), [], 'Stale exceptions saved');
+  });
+  await scenario('Quick add uses the Monday week start for "this week Sunday"', {...blank(), settings:{taskTrackingSince:'2099-01-01', weekStart:1}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-04T14:00:00+09:00')); // 수요일(일요일에는 두 설정의 답이 같음)
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('이번주 일요일 종일 Synthetic hike');
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).events || []).length === 1);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0].start), '2026-11-08');
+  });
+  await scenario('Extending an ended habit goal lets today be recorded', {
+    ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
+    goalRecords:[], goalDays:[],
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-12T14:00:00+09:00'));
+    await page.locator('[data-nav="goals"]').click();
+    await page.locator('[data-goal-id="g1"] .habit-heading').click();
+    await page.locator('#pj-due').fill('2026-11-30');
+    await page.locator('#projForm button[type="submit"]').click();
+    await page.locator('[data-goal-id="g1"] .habit-record-date').fill('2026-11-12');
+    await page.locator('[data-record="g1"]').click();
+    assert(await page.locator('[data-goal-id="g1"] .habit-record-error').isHidden(), 'Recording today was rejected');
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).goalRecords || []).some(r => r.date === '2026-11-12'));
+  });
+  await scenario('Unknown top-level data from a newer version survives a save', {
+    ...blank(), futureFeature: { notes: [{ id: 'n1', text: 'Synthetic newer-version note' }] }, futureVersion: 3,
+  }, async page => {
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('#set-weekStart').selectOption('1');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).settings.weekStart === 1);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    assert.deepEqual(saved.futureFeature, { notes: [{ id: 'n1', text: 'Synthetic newer-version note' }] });
+    assert.equal(saved.futureVersion, 3);
+  });
+  await scenario('Importing a backup keeps its newer-version data but not export metadata', blank(), async page => {
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('#set-importBox').fill(JSON.stringify({ app: '내 플래너', exportedAt: '2026-11-04T00:00:00.000Z', ...blank(), futureFeature: [1, 2] }));
+    await page.locator('#set-import').click(); await page.locator('#set-import').click();
+    await page.waitForFunction(() => 'futureFeature' in JSON.parse(localStorage.getItem('planner-data')));
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    assert.deepEqual(saved.futureFeature, [1, 2]);
+    assert(!('app' in saved) && !('exportedAt' in saved), 'Export metadata stored as data');
+  });
   await scenario('Invalid quick-add dates keep the input and block creation', blank(), async page => {
     await page.locator('#quickOpen').click();
     await page.locator('#quickInput').fill('2026-02-30 오후 3시 Synthetic event');
@@ -134,6 +197,13 @@ async function scenario(name, fixture, run, native = false) {
       await page.screenshot({path: path.join(out, `settings-${width}-${colorScheme}.png`), fullPage: true});
     }, true);
   }
+  await scenario('A backup made right before overwriting another PC\'s file is announced', blank(), async page => {
+    await page.evaluate(() => window.__saveBackup({ name: 'planner-2026-11-04-101530.json' }));
+    assert(await page.locator('#toast').isVisible(), 'Backup notice not shown');
+    assert.match(await page.locator('#toast').textContent(), /다른 PC[\s\S]*백업/);
+    await page.locator('#toast .toast-btn').click();
+    assert(await page.locator('#page-settings').isVisible(), 'Backup action did not open settings');
+  }, true);
   await scenario('Rejected native backup/folder/restore calls show recoverable feedback', blank(), async page => {
     await page.locator('[data-nav="settings"]').click();
     await page.locator('#set-folderOpen').click();

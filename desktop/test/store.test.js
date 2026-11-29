@@ -323,4 +323,41 @@ test('반복 목표 배열이 손상되면 원본 보존 후 정상 백업으로
   }
 });
 
+test('동기화 폴더: 다른 PC의 새 파일이 도착한 직후 저장하면 그 내용을 먼저 백업', () => {
+  const homeA = tmp(), homeB = tmp(), cloud = tmp();
+  const a = mk(homeA), b = mk(homeB);
+  a.useDir(cloud, 'current', sample(1));   // PC A: 동기화 폴더에 일정 1개
+  b.useDir(cloud, 'existing');             // PC B: 같은 폴더의 내용을 씀
+  b.save(sample(4));                       // PC B의 새 파일 도착 → A가 확인하기 전
+  clock = new Date(2026, 10, 4, 10, 15, 30);
+  const backup = a.save(sample(2));        // PC A의 저장이 B의 내용을 덮어씀
+  assert.strictEqual(backup, 'planner-2026-11-04-101530.json');
+  const kept = a.listBackups().find((x) => x.name === backup);
+  assert.ok(kept && kept.counts.events === 4, 'PC B의 4개짜리 내용이 A의 백업에 남아야 함: ' + JSON.stringify(a.listBackups()));
+  assert.strictEqual(mk(homeA).load().data.events.length, 2, '저장 자체는 그대로 진행');
+  assert.strictEqual(a.checkExternal(), null, '내가 쓴 내용을 외부 변경으로 알리면 안 됨');
+  clock = new Date(2026, 10, 4, 9, 0, 0);
+});
+
+test('같은 크기·같은 시각으로 바뀐 파일도 내용이 다르면 백업', () => {
+  const dir = tmp(), s = mk(dir), file = path.join(dir, 'planner-data.json');
+  s.load(); s.save(sample(1));
+  const st = fs.statSync(file);
+  const other = fs.readFileSync(file, 'utf-8').replace('일정0', '약속0');
+  assert.strictEqual(Buffer.byteLength(other), st.size);
+  fs.writeFileSync(file, other, 'utf-8');
+  fs.utimesSync(file, st.atime, st.mtime);  // 동기화 프로그램이 수정 시각을 원래대로 맞춘 경우
+  const backup = s.save(sample(2));
+  assert.ok(backup, '바뀐 내용을 백업해야 함');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'backups', backup), 'utf-8')).events[0].title, '약속0');
+});
+
+test('파일이 그대로면 저장할 때 백업을 만들지 않음', () => {
+  const s = mk(tmp());
+  s.load();
+  assert.strictEqual(s.save(sample(1)), null, '파일이 없던 첫 저장');
+  assert.strictEqual(s.save(sample(2)), null, '내가 마지막으로 쓴 그대로');
+  assert.strictEqual(s.listBackups().length, 0);
+});
+
 console.log(`\n${passed} passed`);

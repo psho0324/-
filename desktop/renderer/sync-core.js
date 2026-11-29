@@ -78,6 +78,20 @@
     return utf8Length(json) + extra;
   }
   const oversized = op => op.data !== null && itemBytes(op.data) > MAX_ITEM_BYTES;
+  // PostgreSQL text/jsonb cannot store U+0000 and rejects the whole request, which would
+  // stop every later sync. Imported files sometimes contain it, so it is removed from
+  // keys and text before staging or sending. The character is invisible in the app.
+  const hasNul = value => typeof value === 'string' && value.includes('\u0000');
+  function withoutNul(value) {
+    if (typeof value === 'string') return hasNul(value) ? value.replace(/\u0000/g, '') : value;
+    if (Array.isArray(value)) return value.map(withoutNul);
+    if (!object(value)) return value;
+    const out = {};
+    for (const [key, field] of Object.entries(value))
+      Object.defineProperty(out, withoutNul(key), { value: withoutNul(field), enumerable: true, writable: true, configurable: true });
+    return out;
+  }
+  const cleanOp = op => (op.data === null || !JSON.stringify(op.data).includes('\\u0000') ? op : { ...op, data: withoutNul(op.data) });
   function validDate(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const date = new Date(value + 'T12:00:00Z');
@@ -126,7 +140,7 @@
       const items = data[kind] === undefined ? [] : data[kind];
       if (!Array.isArray(items)) throw new Error('Planner collection is not an array: ' + kind);
       for (const raw of items) {
-        const item = clone(raw), id = itemId(kind, item), key = keyOf(kind, id);
+        const item = withoutNul(clone(raw)), id = itemId(kind, item), key = keyOf(kind, id);
         checkItem(kind, id, item);
         if (own(rows, key)) throw new Error('Duplicate sync item identifier: ' + kind);
         rows[key] = { kind, id, data: item };
@@ -249,6 +263,14 @@
       state.inFlight = { deviceId: seeding ? SEED_DEVICE : state.deviceId, cursor: state.cursor,
         ops: seeding ? seedOperations() : [], limit };
     }
+    // A journal saved by an older version may hold NUL characters that the server always
+    // rejects. Text is cleaned under the same receipt. An identifier containing one never
+    // reached the server (each such request failed), so that operation is dropped.
+    for (const [key, op] of Object.entries(state.pending)) {
+      if (hasNul(op.id)) delete state.pending[key];
+      else state.pending[key] = cleanOp(op);
+    }
+    if (state.inFlight) state.inFlight.ops = state.inFlight.ops.filter(op => !hasNul(op.id)).map(cleanOp);
     if (state.inFlight) {
       // Older clients counted compact JSON. Keep the same operation IDs for
       // eligible retries, even when one member could never fit the SQL limit.

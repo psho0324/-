@@ -238,4 +238,48 @@ test('Calculations, normalization, and revisions never mutate caller data', () =
   G.revise(goal, { weekdays: [1] }, '2026-11-13');
   assert.equal(JSON.stringify({ goal, records, days }), original);
 });
+// 기록할 수 있는 날: 목표 기간·요일 안의 오늘 또는 지난 날 (app.js recordPolicy와 같은 조건)
+const recordable = (goal, date) => {
+  const p = G.policyAt(goal, date);
+  return !!p && G.isRepeating(p) && !G.validate(p) && date >= p.startDate && (!p.due || date <= p.due) &&
+    (p.mode !== 'daily' || p.weekdays.includes(new Date(date + 'T12:00').getDay()));
+};
+test('Extending an ended goal today makes today and the days since it ended recordable', () => {
+  const ended = { ...daily, startDate: '2026-11-02', due: '2026-11-09' };
+  const updated = G.revise(ended, { due: '2026-11-30' }, '2026-11-13'); // 오늘(11/12) 편집 → 내일부터 적용
+  for (const date of ['2026-11-10', '2026-11-11', '2026-11-12']) assert.ok(recordable(updated, date), date + ' should be recordable');
+  const s = stats(updated, [record('1', '2026-11-12')]);
+  assert.equal(s.days.find((d) => d.date === '2026-11-12').status, 'done');
+  assert.equal(s.days.find((d) => d.date === '2026-11-10').status, 'unrecorded');
+  assert.deepEqual(G.policyAt(updated, '2026-11-05').due, '2026-11-09', 'days inside the old period keep their old policy');
+});
+test('Moving the start date earlier makes the newly included past days recordable', () => {
+  const late = { ...daily, startDate: '2026-11-11' };
+  const updated = G.revise(late, { startDate: '2026-11-09' }, '2026-11-13');
+  assert.ok(recordable(updated, '2026-11-09')); assert.ok(recordable(updated, '2026-11-10'));
+  assert.ok(recordable(updated, '2026-11-12'));
+  assert.ok(!recordable(updated, '2026-11-08'));
+  const s = stats(updated, [record('1', '2026-11-09')]);
+  assert.equal(s.days.find((d) => d.date === '2026-11-09').status, 'done');
+});
+test('Newly included days use the edited weekdays; days in the old period keep the old weekdays', () => {
+  const mondays = { ...daily, startDate: '2026-11-02', due: '2026-11-09', weekdays: [1] };
+  const updated = G.revise(mondays, { due: '2026-11-30', weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-11-13');
+  assert.ok(recordable(updated, '2026-11-12'), 'Thursday today follows the new weekdays');
+  assert.ok(!recordable(updated, '2026-11-05'), 'old Thursday stays unscheduled');
+  assert.ok(recordable(updated, '2026-11-09'), 'old Monday stays scheduled');
+});
+test('Count goals extended after ending accept records for today', () => {
+  const ended = { ...count, startDate: '2026-11-02', due: '2026-11-08' };
+  const updated = G.revise(ended, { due: '2026-12-31' }, '2026-11-13');
+  assert.ok(recordable(updated, '2026-11-12'));
+  assert.equal(stats(updated, [record('1', '2026-11-12'), record('2', '2026-11-10')]).done, 2);
+});
+test('Revisions without a wider period leave the existing history untouched', () => {
+  const first = G.revise(daily, { weekdays: [5] }, '2026-11-13');
+  assert.deepEqual(first.policyHistory.map((p) => p.effectiveFrom), ['0001-01-01', '2026-11-13']);
+  const shorter = G.revise({ ...daily, due: '2026-11-30' }, { due: '2026-11-10' }, '2026-11-13');
+  assert.ok(recordable(shorter, '2026-11-12'), 'shortening keeps already-active days recordable until tomorrow');
+  assert.deepEqual(shorter.policyHistory.map((p) => p.effectiveFrom), ['0001-01-01', '2026-11-13']);
+});
 console.log(`\n${tests} goal-model tests passed`);

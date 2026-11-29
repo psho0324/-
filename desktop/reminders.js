@@ -2,6 +2,8 @@
 // Catch up at most the last 15 minutes. A large due set becomes two individual
 // notices and one summary, rather than a stream of stale popups after sleep.
 // Only an actual OS `show` acknowledgement is remembered across restarts.
+// All-day events are anchored at 09:00 local time (minus the reminder offset). If that
+// moment was missed (PC off or asleep), the notice is still shown once before that day ends.
 const fs = require('node:fs');
 const path = require('node:path');
 const { occurrencesInRange } = require('./renderer/recurrence.js');
@@ -9,6 +11,12 @@ const { occurrencesInRange } = require('./renderer/recurrence.js');
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const REPEATS = new Set(['none', 'daily', 'weekly', 'monthly', 'yearly']);
+const ALL_DAY_HOUR = 9;
+const startOfLocalDay = ms => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+// 종일 일정의 기준 시각: 그날 오전 9시 (자정에 울리면 PC가 꺼져 있을 때 놓치기 쉬움)
+const anchorOf = (event, start) => event.allDay
+  ? new Date(start.getFullYear(), start.getMonth(), start.getDate(), ALL_DAY_HOUR, 0)
+  : new Date(start);
 
 function createReminderScheduler(options = {}) {
   const {
@@ -74,7 +82,7 @@ function createReminderScheduler(options = {}) {
   const dateText = date => `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
   function individual(event, occurrence, clock) {
     const start = new Date(occurrence.start);
-    const alertAt = new Date(start.getTime() - event.reminder * MINUTE);
+    const alertAt = new Date(anchorOf(event, start).getTime() - event.reminder * MINUTE);
     const missed = clock - alertAt.getTime() > MINUTE;
     const when = start.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
     const description = event.allDay
@@ -139,13 +147,15 @@ function createReminderScheduler(options = {}) {
       for (const event of events.values()) {
         // Query around occurrence times shifted by the reminder offset. A fixed
         // next-24-hours horizon misses valid notices scheduled multiple days ahead.
-        const shift = event.reminder * MINUTE;
-        const from = new Date(clock - catchUpMs + shift), to = new Date(clock + shift + 1);
+        // All-day reminders missed earlier today are still caught up once, until the day ends.
+        const catchFrom = event.allDay ? Math.min(clock - catchUpMs, startOfLocalDay(clock)) : clock - catchUpMs;
+        const shift = event.reminder * MINUTE - (event.allDay ? ALL_DAY_HOUR * 60 * MINUTE : 0);
+        const from = new Date(catchFrom + shift), to = new Date(clock + shift + 1);
         if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime())) continue;
         for (const occurrence of eventOccurrences(event, from, to)) {
           if (!Number.isFinite(occurrence.start.getTime())) continue;
           const member = individual(event, occurrence, clock);
-          if (member.alertAt.getTime() > clock || member.alertAt.getTime() < clock - catchUpMs || shown.has(member.key) || pending.has(member.key)) continue;
+          if (member.alertAt.getTime() > clock || member.alertAt.getTime() < catchFrom || shown.has(member.key) || pending.has(member.key)) continue;
           due.set(member.key, member);
         }
       }

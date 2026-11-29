@@ -208,6 +208,20 @@ const sample = (n) => ({ events: Array.from({ length: n }, (_, i) => ({ id: 'e' 
     assert.strictEqual((await handlers['data:load']()).events.length, 7);
   });
 
+  await test('2.5초 확인 전에 다른 PC의 새 파일이 도착한 뒤 저장하면 백업하고 화면에 알림', async () => {
+    const info = await handlers['storage:info']();
+    fs.writeFileSync(info.dataFile, JSON.stringify(sample(5)), 'utf-8'); // 다른 PC의 새 파일
+    const before = log.sent.length;
+    await handlers['data:save'](null, sample(2));                            // 확인 타이머보다 먼저 이 PC가 저장
+    const notice = log.sent.slice(before).find(([ch]) => ch === 'data:save-backup');
+    assert.ok(notice, '백업 알림이 화면으로 가야 함: ' + JSON.stringify(log.sent.slice(before).map(([ch]) => ch)));
+    const kept = JSON.parse(fs.readFileSync(path.join(info.backupDir, notice[1].name), 'utf-8'));
+    assert.strictEqual(kept.events.length, 5, '다른 PC의 내용이 백업에 남아야 함');
+    assert.strictEqual(JSON.parse(fs.readFileSync(info.dataFile, 'utf-8')).events.length, 2);
+    log.timers.find((t) => t.ms === 2500).fn();
+    assert.ok(!log.sent.slice(before).some(([ch]) => ch === 'data:external'), '방금 저장한 내용을 외부 변경으로 되돌리면 안 됨');
+  });
+
   await test('이미 데이터가 있는 폴더: "그 폴더 데이터 사용" / 취소', async () => {
     const other = fs.mkdtempSync(path.join(os.tmpdir(), 'planner-other-'));
     fs.writeFileSync(path.join(other, 'planner-data.json'), JSON.stringify(sample(3)), 'utf-8');

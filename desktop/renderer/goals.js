@@ -83,7 +83,47 @@
     }
     return selected ? normalize({ id: goal.id, ...selected }) : null;
   }
-  function revise(goal, changes, effectiveFrom) {
+  const shiftKey = (key, amount) => fmt(nextDay(dateOf(key), amount));
+  // 기간을 늘려(종료일을 미루거나 시작일을 앞당겨) 새로 포함된 지난 날과 오늘은 기존 이력에서
+  // 기간 밖이라 기록할 수 없던 날입니다. 그 날들에만 새 조건을 바로 적용하고, 기존 기간 안에
+  // 있던 날은 예전 조건을 그대로 둡니다(요일·횟수 변경이 지난 기록을 다시 쓰지 않도록).
+  function openPastDays(history, next, through) {
+    const opened = { from: next.startDate, to: next.due && next.due < through ? next.due : through };
+    if (opened.from > opened.to) return history;
+    const segments = [];
+    if (!history.length || history[0].effectiveFrom > '0001-01-01')
+      segments.push({ from: '0001-01-01', to: history.length ? shiftKey(history[0].effectiveFrom, -1) : through, entry: null });
+    history.forEach((entry, i) => segments.push({
+      from: entry.effectiveFrom, entry,
+      to: i + 1 < history.length ? shiftKey(history[i + 1].effectiveFrom, -1) : through
+    }));
+    const out = [];
+    const emit = (effectiveFrom, source) => {
+      if (out.length && out[out.length - 1].source === source) return;
+      out.push({ effectiveFrom, source });
+    };
+    for (const seg of segments) {
+      if (seg.from > seg.to) continue;
+      const policy = seg.entry && normalize(seg.entry);
+      let active = null; // 기존 조건에서 기간 안이던 날
+      if (policy && isRepeating(policy) && !validate(policy)) {
+        const from = seg.from > policy.startDate ? seg.from : policy.startDate;
+        const to = policy.due && policy.due < seg.to ? policy.due : seg.to;
+        if (from <= to) active = { from, to };
+      }
+      const points = new Set([seg.from]);
+      for (const point of [active && active.from, active && shiftKey(active.to, 1), opened.from, shiftKey(opened.to, 1)])
+        if (point && point > seg.from && point <= seg.to) points.add(point);
+      for (const point of [...points].sort()) {
+        const keepOld = (active && point >= active.from && point <= active.to) || point < opened.from || point > opened.to;
+        if (!keepOld) emit(point, next);
+        else if (seg.entry) emit(point, seg.entry);
+      }
+    }
+    return out.map(({ effectiveFrom, source }) => ({ ...source, effectiveFrom }));
+  }
+  // effectiveFrom: 바뀐 조건이 적용되는 날(보통 내일). options.today: 편집한 날(기본: effectiveFrom 전날)
+  function revise(goal, changes, effectiveFrom, options = {}) {
     if (!validDate(effectiveFrom)) throw new Error('변경 적용 날짜를 확인해 주세요.');
     const updated = normalize({ ...goal, ...changes });
     const error = validate(updated);
@@ -92,7 +132,10 @@
     const last = history[history.length - 1];
     if (effectiveFrom < last.effectiveFrom) throw new Error('이미 예약된 변경보다 과거에 조건을 덮어쓸 수 없어요.');
     const next = snapshot(updated, effectiveFrom);
-    updated.policyHistory = [...history.filter((p) => p.effectiveFrom !== effectiveFrom), next];
+    const dayBefore = shiftKey(effectiveFrom, -1);
+    const through = validDate(options.today) && options.today < effectiveFrom ? options.today : dayBefore;
+    const past = history.filter((p) => p.effectiveFrom < effectiveFrom);
+    updated.policyHistory = [...openPastDays(past, next, through), next];
     return updated;
   }
   function normalizeRecords(records) {

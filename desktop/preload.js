@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('storage', {
 
   // 다른 PC에서 데이터가 바뀌었을 때 호출됨
   onExternalChange: (cb) => ipcRenderer.on('data:external', (_e, d) => cb(d)),
+  // 저장 직전에 다른 PC가 바꾼 파일을 덮어쓰기 전에 백업했을 때 호출됨 ({ name: 백업 이름 })
+  onSaveBackup: (cb) => ipcRenderer.on('data:save-backup', (_e, d) => cb(d)),
   onSyncedChange: cb => {
     const listener = (_event, value) => cb(value);
     ipcRenderer.on('data:sync', listener);

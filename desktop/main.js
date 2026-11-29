@@ -382,8 +382,14 @@ function start() {
     app.on('will-quit', () => updates.dispose());
     handle('data:load', () => data);
     listen('app:flush-done', (_e, id, ok) => { const f = flushWaiters.get(id); if (f) f(ok === true); });
+    // 저장 직전에 다른 PC(동기화 폴더)의 새 파일이 도착해 있었으면 store가 먼저 백업합니다. 그 사실을 화면에 알립니다.
+    const saveToDisk = next => {
+      const backup = store.save(next);
+      if (backup && win && !win.isDestroyed()) win.webContents.send('data:save-backup', { name: backup });
+      return backup;
+    };
     handle('data:save', (_e, next) => {
-      store.save(next);
+      saveToDisk(next);
       data = next;
       sync?.localSaved(next);
       applyAutoStart();
@@ -401,7 +407,7 @@ function start() {
     sync = createSyncService({
       userDataDir: app.getPath('userData'), account,
       loadData: () => data,
-      saveData: next => { store.save(next); data = next; applyAutoStart(); },
+      saveData: next => { saveToDisk(next); data = next; applyAutoStart(); },
       onState: emitAccountState,
       onData: (next, meta) => {
         if (win && !win.isDestroyed()) win.webContents.send('data:sync', { data: next, ...meta });

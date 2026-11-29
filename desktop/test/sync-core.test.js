@@ -288,4 +288,39 @@ test('Large offline imports are split into immutable requests below the transpor
   assert.equal(S.pendingCount(prepared.state), rows.length);
   assert.deepEqual(S.prepare(copy(prepared.state)).request, prepared.request);
 });
+// PostgreSQL의 text/jsonb는 U+0000을 저장하지 못해 요청 전체를 거부합니다.
+class PostgresLikeServer extends Server {
+  sync(user, request) {
+    if (JSON.stringify(request).includes('\\u0000')) throw new Error('unsupported Unicode escape sequence');
+    return super.sync(user, request);
+  }
+}
+const nulEvent = { id: 'e-nul', title: 'Imported\u0000 event', memo: 'line\u0000two', start: '2026-11-04T10:00', end: '2026-11-04T11:00', 'x\u0000key': 'kept' };
+test('Imported NUL characters are removed so the other records keep syncing', () => {
+  const server = new PostgresLikeServer();
+  const input = data([todo('Bad\u0000title', 'task-bad'), todo('Good', 'task-good')], { events: [nulEvent] });
+  let state = fresh(input);
+  state = exchange(server, state);
+  assert.equal(S.pendingCount(state), 0);
+  const rows = [...server.profile(account).rows.values()].map(row => row.data);
+  assert.deepEqual(rows.map(row => row.title).sort(), ['Badtitle', 'Good', 'Imported event']);
+  assert.equal(rows.find(row => row.id === 'e-nul').memo, 'linetwo');
+  assert.equal(rows.find(row => row.id === 'e-nul').xkey, 'kept');
+  // 같은 원본(NUL 포함)을 다시 저장해도 다시 보낼 변경이 생기지 않습니다.
+  assert.equal(S.pendingCount(S.stage(state, input)), 0);
+});
+test('A request saved with NUL characters by an older version is cleaned before its retry', () => {
+  const server = new PostgresLikeServer();
+  const prepared = S.prepare(fresh(data([todo('Old')])));
+  const stuck = copy(prepared.state);
+  stuck.inFlight.ops[0].data.title = 'Old\u0000 title';                 // 이전 버전이 저장해 둔 막힌 요청
+  // 서버에 한 번도 도달하지 못한, 식별자에 NUL이 든 삭제 요청
+  stuck.pending[JSON.stringify(['todos', 'task\u0000nul'])] = { opId: crypto.randomUUID(), kind: 'todos', id: 'task\u0000nul', baseRevision: 0, data: null };
+  const retry = S.prepare(stuck);
+  assert.equal(retry.request.ops[0].opId, prepared.request.ops[0].opId, 'same receipt');
+  assert(!JSON.stringify(retry.request).includes('\\u0000'));
+  const state = S.accept(retry.state, server.sync(account, retry.request));
+  assert.equal(S.pendingCount(state), 0);
+  assert.equal(visible(state).todos[0].title, 'Old title');
+});
 console.log(passed + ' offline sync core checks passed');

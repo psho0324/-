@@ -1154,7 +1154,7 @@
       card.append(
         h('p', {
           class: 'habit-note',
-          text: '변경한 조건은 내일부터 적용돼요. 오늘까지는 기존 기준으로 집계합니다.'
+          text: '변경한 조건은 내일부터 적용돼요. 오늘까지는 기존 기준으로 집계하고, 기간을 늘려 새로 포함된 날은 바로 기록할 수 있어요.'
         })
       );
     const peers = data.projects.filter(
@@ -1657,7 +1657,7 @@
 
   // ---------- 빠른 추가 ----------
   const quickDlg = $('#quickDialog');
-  const quickParsed = () => window.QuickAdd.parse($('#quickInput').value, new Date(), data.categories);
+  const quickParsed = () => window.QuickAdd.parse($('#quickInput').value, new Date(), data.categories, { weekStart: weekStart() });
 
   // 종류 선택(자동/일정/할 일)을 반영한 최종 결과. 일정↔할 일 전환 시 날짜·시간을 맞춰 줍니다.
   function quickResult() {
@@ -2158,7 +2158,7 @@
       repeat,
       repeatInterval: Math.max(1, parseInt($('#ev-interval').value, 10) || 1),
       repeatUntil: until,
-      exceptions: editing.ev?.exceptions || [],
+      exceptions: repeat === 'none' ? [] : [...(editing.ev?.exceptions || [])], // 반복을 끄면 지운 회차 기록도 비움
       doneOn: { ...(editing.ev?.doneOn || {}) },
       reminder: rem === '' ? null : Number(rem),
     };
@@ -2404,7 +2404,9 @@
     if (!editingProj) draft.createdAt = Date.now();
     if (editingProj && window.PlannerGoals.isRepeating(editingProj)) {
       try {
-        draft = window.PlannerGoals.revise(editingProj, draft, fmtDate(addDays(new Date(), 1)));
+        // 바뀐 조건은 내일부터 적용하되, 기간을 늘려 새로 포함된 오늘·지난 날은 바로 기록할 수 있게 합니다.
+        const now = new Date();
+        draft = window.PlannerGoals.revise(editingProj, draft, fmtDate(addDays(now, 1)), { today: fmtDate(now) });
       } catch (error) {
         return showError('#pj-error', error.message);
       }
@@ -2602,6 +2604,13 @@
         state.undoSnap = null;
         toast('다른 PC에서 바뀐 내용을 불러왔어요.');
       });
+      // 저장 직전에 다른 PC의 새 파일이 도착해 있었으면 main이 덮어쓰기 전에 백업하고 알려 줍니다.
+      if (typeof window.PlannerNative.onSaveBackup === 'function') {
+        window.PlannerNative.onSaveBackup(() => {
+          toast('저장하기 직전에 다른 PC에서 바뀐 내용이 있어, 덮어쓰기 전에 백업해 두었어요. 설정 > 자동 백업에서 확인하고 복원할 수 있어요.',
+            { label: '백업 보기', run: () => goPage('settings') }, 15000);
+        });
+      }
     }
     // 계정 동기화는 native 저장 후 조용히 반영합니다. IPC 이후의 로컬 변경도 보존해요.
     if (typeof window.storage?.onSyncedChange === 'function') {
@@ -2837,12 +2846,17 @@
   }
 
   // 저장된(또는 가져온) 내용을 앱 데이터로 정리해서 적용합니다. 빠진 항목은 기본값으로 채워요.
+  const KNOWN_DATA_KEYS = new Set(['events', 'todos', 'projects', 'categories', 'goalRecords', 'goalDays', 'settings', 'app', 'exportedAt']);
   function applyLoaded(loaded) {
     loaded = isObj(loaded) ? loaded : {};
     const clean = sanitizeData(loaded);
     state.lastDropped = clean.dropped;
     const cats = clean.categories || window.PlannerSync.defaultCategories();
+    // 이 버전이 모르는 최상위 항목(다른 버전 PC의 새 기능 자료)도 버리지 않고 그대로 저장합니다.
+    // 백업 파일의 내보내기 정보(app, exportedAt)는 데이터가 아니므로 제외합니다.
+    const unknown = Object.fromEntries(Object.entries(loaded).filter(([key]) => !KNOWN_DATA_KEYS.has(key)));
     data = {
+      ...unknown,
       events: clean.events,
       todos: clean.todos,
       projects: clean.projects,
