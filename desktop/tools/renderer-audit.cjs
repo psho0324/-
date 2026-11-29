@@ -153,6 +153,28 @@ async function scenario(name, fixture, run, native = false) {
     assert.deepEqual(saved.futureFeature, [1, 2]);
     assert(!('app' in saved) && !('exportedAt' in saved), 'Export metadata stored as data');
   });
+  await scenario('Backup export keeps newer-version data', {...blank(), futureFeature:{notes:[{id:'n1'}]}}, async page => {
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('#set-copy').click();
+    await page.waitForFunction(() => document.querySelector('#set-exportBox').value.length > 0);
+    const exported = JSON.parse(await page.locator('#set-exportBox').inputValue());
+    assert.deepEqual(exported.futureFeature, {notes:[{id:'n1'}]}, 'Export dropped newer-version data');
+    assert.equal(exported.app, '내 플래너');
+    assert(Array.isArray(exported.events) && Array.isArray(exported.goalRecords));
+  });
+  await scenario('All-day reminder options name the actual 09:00-based alert time', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#newEvent').click();
+    const label = v => page.locator(`#ev-reminder option[value="${v}"]`).textContent();
+    assert.equal(await label('0'), '시작 시각');
+    await page.locator('#ev-allday').check();
+    assert.equal(await label('0'), '당일 오전 9시');
+    assert.equal(await label('60'), '당일 오전 8시');
+    assert.equal(await label('1440'), '전날 오전 9시');
+    await page.locator('#ev-allday').uncheck();
+    assert.equal(await label('0'), '시작 시각');
+    assert.equal(await label('1440'), '1일 전');
+  });
   await scenario('Invalid quick-add dates keep the input and block creation', blank(), async page => {
     await page.locator('#quickOpen').click();
     await page.locator('#quickInput').fill('2026-02-30 오후 3시 Synthetic event');

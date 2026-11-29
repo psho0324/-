@@ -360,4 +360,16 @@ test('파일이 그대로면 저장할 때 백업을 만들지 않음', () => {
   assert.strictEqual(s.listBackups().length, 0);
 });
 
+test('충돌·수동 백업이 많아도 날짜별 자동 백업은 밀려나지 않음', () => {
+  const dir = tmp();
+  const s = mk(dir, 3);
+  s.load(); s.save(sample(1));
+  for (let d = 1; d <= 3; d++) { clock = new Date(2026, 9, d, 9); s.backupIfNeeded(); }
+  for (let i = 0; i < 5; i++) { clock = new Date(2026, 9, 4, 10, 0, i); s.save(sample(2 + i)); s.backupNow(); }
+  const list = s.listBackups();
+  assert.deepStrictEqual(list.filter((b) => !b.time).map((b) => b.date), ['2026-10-03', '2026-10-02', '2026-10-01'], '날짜별 백업이 남아야 함');
+  assert.strictEqual(list.filter((b) => b.time).length, 3, '시각이 붙은 백업도 최근 N개');
+  clock = new Date(2026, 10, 4, 9, 0, 0);
+});
+
 console.log(`\n${passed} passed`);

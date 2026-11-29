@@ -201,10 +201,14 @@ function createStore({ userDataDir, now = () => new Date(), keep = KEEP_BACKUPS 
     return d;
   }
 
+  // 날짜별 자동 백업과 시각이 붙은 백업(수동·복원 전·저장 충돌 등)을 따로 최근 N개씩 남깁니다.
+  // 두 PC를 같이 쓰다 충돌 백업이 여러 번 생겨도 며칠 전으로 돌아갈 수 있는 날짜별 백업은 지워지지 않아요.
   function prune() {
     const all = listBackups();
-    for (const b of all.slice(keep)) {
-      try { fs.unlinkSync(path.join(backupDir, b.name)); } catch { /* 무시 */ }
+    for (const kind of [all.filter((b) => !b.time), all.filter((b) => b.time)]) {
+      for (const b of kind.slice(keep)) {
+        try { fs.unlinkSync(path.join(backupDir, b.name)); } catch { /* 무시 */ }
+      }
     }
   }
 

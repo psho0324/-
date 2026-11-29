@@ -168,7 +168,13 @@
     const hasTime = startMin != null;
     out.kind = force || (out.allDay || hasTime ? 'event' : 'todo');
     if (out.kind === 'event') {
-      const d = date || today;
+      let d = date || today;
+      // 자정을 넘긴 새벽(5시 전)에 날짜 없이(또는 "오늘") "밤 12시·1~4시"를 쓰면, 그 시각이 아직 지나지 않았을 때는
+      // 다음 날 밤이 아니라 지금 지나고 있는 이 밤입니다. 예: 0시 30분에 "밤 1시" → 30분 뒤.
+      if (times.length && times[0].mer === '밤' && startMin >= 1440 && now.getHours() < 5 && (!date || +date === +today)) {
+        const tonight = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, startMin - 1440);
+        if (tonight.getTime() >= now.getTime() - 60 * 1000) d = addDays(d, -1);
+      }
       out.date = key(d);
       if (out.allDay || !hasTime) {
         out.allDay = true;

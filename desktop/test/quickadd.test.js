@@ -102,4 +102,19 @@ tw('이번주 월요일 회의', 1, '2026-11-02');
 tw('다음주 월요일 회의', 1, '2026-11-09');
 tw('다다음주 토요일 여행', 1, '2026-11-21');
 assert.strictEqual(parse('이번주 일요일 등산', NOW, cats).date, '2026-11-01', '설정을 주지 않으면 기존처럼 일요일 시작'); n++;
+// 자정을 넘긴 새벽(5시 전)에 날짜 없이(또는 "오늘") "밤 12시·1~4시"를 쓰면, 아직 지나지 않았다면 지금 지나고 있는 이 밤입니다.
+const AFTER_MIDNIGHT = new Date(2026, 10, 5, 0, 30);
+const tn = (input, now, start) => {
+  const r = parse(input, now, cats);
+  assert.strictEqual(r.start, start, `"${input}" @${now.toTimeString().slice(0, 5)} → ${r.start} (기대 ${start})`);
+  n++; console.log(`PASS ${input} @${now.toTimeString().slice(0, 5)}`);
+};
+tn('밤 1시 영화', AFTER_MIDNIGHT, '2026-11-05T01:00');           // 30분 뒤
+tn('오늘 밤 1시 영화', AFTER_MIDNIGHT, '2026-11-05T01:00');
+tn('밤 2시~4시 작업', AFTER_MIDNIGHT, '2026-11-05T02:00');
+tn('밤 12시 야식', AFTER_MIDNIGHT, '2026-11-06T00:00');          // 방금 지난 자정이 아니라 다음 자정
+tn('밤 1시 영화', new Date(2026, 10, 5, 3, 0), '2026-11-06T01:00'); // 이미 지난 1시 → 다음 밤
+tn('내일 밤 1시 영화', AFTER_MIDNIGHT, '2026-11-07T01:00');        // 날짜를 직접 쓰면 그 날 밤 그대로
+tn('밤 1시 영화', new Date(2026, 10, 4, 23, 0), '2026-11-05T01:00'); // 저녁에 쓰면 그대로 다음 날 새벽
+tn('밤 1시 영화', new Date(2026, 10, 5, 6, 0), '2026-11-06T01:00');  // 새벽 5시 이후는 오늘 밤
 console.log(`\n${n} passed`);

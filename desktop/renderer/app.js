@@ -2000,6 +2000,15 @@
     });
   }
 
+  function allDayReminderLabel(before) {
+    const at = 9 * 60 - before; // 종일 일정 알림의 기준: 그날 오전 9시
+    const dayOffset = Math.floor(at / 1440);
+    const t = at - dayOffset * 1440;
+    const hour = Math.floor(t / 60), minute = t % 60;
+    const day = dayOffset === 0 ? '당일' : dayOffset === -1 ? '전날' : `${-dayOffset}일 전`;
+    return `${day} ${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}시${minute ? ` ${minute}분` : ''}`;
+  }
+
   function syncEventForm() {
     const allDay = $('#ev-allday').checked;
     $('#ev-start-time').hidden = allDay;
@@ -2013,6 +2022,12 @@
     if (repeating) $('#ev-end-date').value = $('#ev-start-date').value;
     $('#ev-end-date').hidden = repeating;
     $('#ev-point-row').hidden = allDay;
+    // 종일 일정 알림은 오전 9시를 기준으로 울리므로, 선택지에 실제로 울리는 시각을 보여 줍니다.
+    for (const opt of $('#ev-reminder').options) {
+      if (opt.value === '') continue;
+      if (opt.dataset.label == null) opt.dataset.label = opt.textContent;
+      opt.textContent = allDay ? allDayReminderLabel(Number(opt.value)) : opt.dataset.label;
+    }
     $('#ev-end-row').hidden = (allDay && repeating) || (!allDay && $('#ev-point').checked);
 
     // 카테고리를 고르면 그 카테고리 색을 쓰므로 색상 선택은 미분류일 때만 보여줌
@@ -2877,10 +2892,12 @@
 
   // ---------- 설정 / 백업 ----------
   const EXPORT_KEYS = ['events', 'todos', 'projects', 'categories', 'settings', 'goalRecords', 'goalDays'];
+  // 이 버전이 모르는 항목(다른 버전 PC의 새 기능 자료)도 함께 내보내서, 이 백업으로 복원해도 사라지지 않게 합니다.
   const exportJson = () => JSON.stringify({
     app: '내 플래너',
     exportedAt: new Date().toISOString(),
     ...Object.fromEntries(EXPORT_KEYS.map((k) => [k, data[k]])),
+    ...Object.fromEntries(Object.entries(data).filter(([k]) => !EXPORT_KEYS.includes(k) && k !== 'app' && k !== 'exportedAt')),
   }, null, 2);
   const summaryOf = (d) =>
     `일정 ${(d.events || []).length}개 · 할 일 ${(d.todos || []).length}개 · 목표 ${(d.projects || []).length}개 · 카테고리 ${(d.categories || []).length}개 · 실천 ${(d.goalRecords || []).length}건`;
