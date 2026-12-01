@@ -117,7 +117,7 @@ function buildReport(input, options = {}) {
   } else {
     const oversized = Array.isArray(sync.oversizedItems) ? sync.oversizedItems.length : 0;
     lines.push(`계정 동기화: 사용 중 · 상태 ${clean(sync.status || '알 수 없음')}(${SYNC_STATUS[sync.status] || '기타'})`);
-    lines.push(`  대기 ${Number(sync.pending) || 0} · 충돌 ${Number(sync.conflictCount) || 0} · 보류 ${oversized}${sync.catchingUp ? ' · 받는 중' : ''}`);
+    lines.push(`  대기 ${Number(sync.pending) || 0} · 충돌 ${Number(sync.conflictCount) || 0} · 보류 ${oversized} · 서버 공간 부족 ${Number(sync.quotaHeld) || 0}${sync.catchingUp ? ' · 받는 중' : ''}`);
     lines.push(`  마지막 동기화: ${sync.lastSyncAt ? clean(sync.lastSyncAt) : '없음'}`);
     if (sync.recoveryRequired) lines.push('  계정 전환 복구 필요');
     if (sync.error) lines.push(`  오류: ${clean(sync.error.code || '')} ${clean(sync.error.message || '')}`.trimEnd());

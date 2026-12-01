@@ -209,6 +209,14 @@ async function scenario(name, options, run) {
     await page.evaluate(state => window.__emitAccount(state), connected);
     assert(await page.locator('#account-oversized').isHidden());
   });
+  await scenario('Settings explain a full server and that other changes keep syncing', { state: connected }, async page => {
+    await page.evaluate(state => window.__emitAccount(state), { ...connected, sync: { ...connected.sync, status: 'quota-exceeded', quotaHeld: 2 } });
+    assert.match(await page.locator('#account-status').innerText(), /서버 저장 공간이 가득 찼어요/);
+    const note = await page.locator('#account-quota').innerText();
+    assert.match(note, /2건/); assert.match(note, /이 PC에[^.]*저장/); assert.match(note, /다른 변경은 계속 동기화/);
+    await page.evaluate(state => window.__emitAccount(state), connected);
+    assert(await page.locator('#account-quota').isHidden());
+  });
   await scenario('Expired login leaves local tasks usable and does not request a fresh import', { state: { ...connected, auth: { ...connected.auth, authenticated: false, needsLogin: true } } }, async page => {
     assert.match(await page.locator('#account-status').innerText(), /다시 로그인/);
     assert(await page.locator('#account-login').isVisible());

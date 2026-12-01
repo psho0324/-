@@ -78,6 +78,8 @@
     return utf8Length(json) + extra;
   }
   const oversized = op => op.data !== null && itemBytes(op.data) > MAX_ITEM_BYTES;
+  const USAGE_FIELDS = ['items', 'bytes', 'rows', 'maxItems', 'maxBytes', 'maxRows'];
+  const validUsage = usage => object(usage) && USAGE_FIELDS.every(field => Number.isSafeInteger(usage[field]) && usage[field] >= 0);
   // PostgreSQL text/jsonb cannot store U+0000 and rejects the whole request, which would
   // stop every later sync. Imported files sometimes contain it, so it is removed from
   // keys and text before staging or sending. The character is invisible in the app.
@@ -159,6 +161,11 @@
     if ((expected.accountId && input.accountId !== expected.accountId) || (expected.deviceId && input.deviceId !== expected.deviceId))
       throw new Error('Sync journal belongs to another account or device');
     const state = clone(input);
+    // 서버 저장 공간이 가득 차서 거절된 항목(보류)과 마지막으로 받은 서버 사용량
+    if (state.quotaHeld !== undefined && (!Array.isArray(state.quotaHeld) || state.quotaHeld.length > 100000 ||
+        state.quotaHeld.some(key => typeof key !== 'string' || key.length > 2048)))
+      throw new Error('Invalid saved quota hold');
+    if (state.quotaUsage !== undefined && !validUsage(state.quotaUsage)) throw new Error('Invalid saved quota usage');
     if (state.categoryImportChecked !== undefined && typeof state.categoryImportChecked !== 'boolean')
       throw new Error('Invalid initial category state');
     if (state.categoryImport) {
@@ -250,6 +257,8 @@
       const row = next[key] || state.local[key], base = state.base[key];
       if (!flightKeys.has(key) && equal(after, base?.data ?? null)) delete state.pending[key];
       else state.pending[key] = { opId: uuid(), kind: row.kind, id: row.id, baseRevision: state.pending[key]?.baseRevision ?? base?.revision ?? 0, data: after };
+      // 보류한 항목의 내용이 바뀌면(줄였을 수 있으니) 한 번 다시 보내 봅니다.
+      if (state.quotaHeld) state.quotaHeld = state.quotaHeld.filter(held => held !== key);
     }
     state.local = next;
     return state;
@@ -284,9 +293,10 @@
     if (!state.inFlight) {
       const keys = [];
       let bytes = 512; // RPC field names, UUID, cursor and array punctuation.
+      const quotaHeld = new Set(state.quotaHeld || []);
       for (const key of Object.keys(state.pending)) {
         const op = state.pending[key];
-        if (oversized(op)) continue;
+        if (oversized(op) || quotaHeld.has(key)) continue;
         const nextBytes = utf8Length(JSON.stringify(op)) + 1;
         if (keys.length >= 100 || bytes + nextBytes > 3 * 1024 * 1024) break;
         keys.push(key); bytes += nextBytes;
@@ -305,10 +315,22 @@
         response.changes.length > request.limit || response.acks.length !== request.ops.length) throw new Error('Invalid sync response');
     const byId = new Map(request.ops.map(op => [op.opId, op]));
     const acknowledged = new Set();
+    if (response.usage !== undefined && !validUsage(response.usage)) throw new Error('Invalid sync usage');
+    const held = new Set(state.quotaHeld || []);
     for (const ack of response.acks) {
       const op = byId.get(ack?.opId);
-      if (!op || acknowledged.has(ack.opId) || ack.kind !== op.kind || ack.id !== op.id || !revision(ack.revision) || !ack.revision ||
-          (ack.conflictId != null && !UUID.test(ack.conflictId))) throw new Error('Invalid operation acknowledgement');
+      if (!op || acknowledged.has(ack.opId) || ack.kind !== op.kind || ack.id !== op.id) throw new Error('Invalid operation acknowledgement');
+      if (ack.rejected !== undefined) {
+        // 서버 저장 공간이 가득 차 적용되지 않은 변경: 이 PC에 보관하고, 공간이 생기거나 내용이 바뀌면 다시 보냅니다.
+        if (ack.rejected !== 'quota' || ack.revision !== null || ack.conflictId != null) throw new Error('Invalid operation acknowledgement');
+        acknowledged.add(ack.opId);
+        const key = keyOf(op.kind, op.id);
+        if (!state.pending[key]) state.pending[key] = op;
+        held.add(key);
+        continue;
+      }
+      if (!revision(ack.revision) || !ack.revision || (ack.conflictId != null && !UUID.test(ack.conflictId)))
+        throw new Error('Invalid operation acknowledgement');
       acknowledged.add(ack.opId);
       const key = keyOf(op.kind, op.id);
       if (!state.base[key] || state.base[key].revision < ack.revision)
@@ -370,6 +392,16 @@
       if (base.data === null) delete state.local[key];
       else state.local[key] = { kind: base.kind, id: base.id, data: clone(base.data) };
     }
+    // 사용량이 줄었거나 한도가 늘었으면(다른 기기에서 지웠거나 운영자가 늘림) 보류한 항목을 다시 보냅니다.
+    if (response.usage !== undefined) {
+      const before = state.quotaUsage, now = response.usage;
+      const roomed = !!before && (now.items < before.items || now.bytes < before.bytes || now.rows < before.rows ||
+        now.maxItems > before.maxItems || now.maxBytes > before.maxBytes || now.maxRows > before.maxRows);
+      if (roomed) held.clear();
+      state.quotaUsage = Object.fromEntries(USAGE_FIELDS.map(field => [field, now[field]]));
+    }
+    for (const key of held) if (!state.pending[key]) held.delete(key);
+    if (held.size) state.quotaHeld = [...held]; else delete state.quotaHeld;
     state.cursor = response.cursor;
     state.inFlight = replayRequest;
     return state;
@@ -388,11 +420,14 @@
     const flight = state.categoryImport?.phase === 'seed' ? [] : state.inFlight?.ops || [];
     const ops = [...Object.values(state.pending), ...flight, ...(state.categoryImport?.replay || [])];
     const held = ops.filter(oversized);
+    const quotaKeys = new Set(state.quotaHeld || []);
+    const quotaHeld = Object.entries(state.pending).filter(([key, op]) => quotaKeys.has(key) && !oversized(op)).length;
     return {
-      total: ops.length, sendable: ops.length - held.length,
+      total: ops.length, sendable: ops.length - held.length - quotaHeld,
       oversizedItems: held.map(({ kind, data }) => ({
         kind, label: String(data.title || data.name || data.date || '이름 없음').slice(0, 64),
       })),
+      quotaHeld,
     };
   }
   function mergeVisible(baseData, remoteData, localData) {

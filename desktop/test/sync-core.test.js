@@ -164,7 +164,7 @@ test('A large local edit survives a remote change, restart and shortening, prese
   a = S.accept(prepared.state, server.sync(account, prepared.request));
   a = S.validateState(copy(a));
   assert.deepEqual(visible(a).todos.find(t => t.id === large.id), large);
-  assert.deepEqual(S.pendingSummary(a), { total: 1, sendable: 0, oversizedItems: [{ kind: 'todos', label: 'Local' }] });
+  assert.deepEqual(S.pendingSummary(a), { total: 1, sendable: 0, oversizedItems: [{ kind: 'todos', label: 'Local' }], quotaHeld: 0 });
   assert.deepEqual(S.prepare(a).request.ops, []);
   assert.equal(S.mergeVisible(data(), visible(a), data()).todos[0].memo, large.memo);
   const shortened = visible(a); shortened.todos.find(t => t.id === large.id).memo = 'short';
@@ -322,5 +322,59 @@ test('A request saved with NUL characters by an older version is cleaned before 
   const state = S.accept(retry.state, server.sync(account, retry.request));
   assert.equal(S.pendingCount(state), 0);
   assert.equal(visible(state).todos[0].title, 'Old title');
+});
+// 서버 저장 공간 제한(005): 한도를 넘기게 만드는 변경만 항목 단위로 거절됩니다.
+class QuotaServer extends Server {
+  constructor(maxItems) { super(); this.maxItems = maxItems; }
+  sync(user, request) {
+    const p = this.profile(user), live = () => [...p.rows.values()].filter(row => row.data !== null).length;
+    const allowed = [], rejected = new Set();
+    for (const op of request.ops) {
+      const key = JSON.stringify([op.kind, op.id]), grows = op.data !== null && !(p.rows.get(key)?.data);
+      if (!p.receipts.has(op.opId) && grows && live() + allowed.filter(o => o.data !== null && !p.rows.get(JSON.stringify([o.kind, o.id]))?.data).length >= this.maxItems) rejected.add(op.opId);
+      else allowed.push(op);
+    }
+    const response = super.sync(user, { ...request, ops: allowed });
+    const acks = request.ops.map(op => rejected.has(op.opId)
+      ? { opId: op.opId, kind: op.kind, id: op.id, revision: null, conflictId: null, rejected: 'quota' }
+      : response.acks.find(ack => ack.opId === op.opId));
+    const usage = { items: live(), bytes: 0, rows: p.rows.size, maxItems: this.maxItems, maxBytes: 1e9, maxRows: 1e9 };
+    return { ...response, acks, usage };
+  }
+}
+test('A quota-rejected item is held locally while other items and pulls keep syncing', () => {
+  const server = new QuotaServer(2);
+  let state = fresh(data([todo('One', 't1'), todo('Two', 't2'), todo('Three', 't3')]));
+  state = exchange(server, state);
+  assert.deepEqual(S.pendingSummary(state), { total: 1, sendable: 0, oversizedItems: [], quotaHeld: 1 });
+  assert.equal(visible(state).todos.length, 3, 'the held item stays on this PC');
+  // 받기와 다른 변경은 계속됩니다. 보류한 항목은 공간이 없으니 다시 보내지 않습니다.
+  state = S.stage(state, data([todo('One edited', 't1'), todo('Two', 't2'), todo('Three', 't3')]));
+  const next = S.prepare(state);
+  assert.deepEqual(next.request.ops.map(op => op.id), ['t1']);
+  state = S.accept(next.state, server.sync(account, next.request));
+  assert.equal(S.pendingSummary(state).quotaHeld, 1);
+  // 저장해 둔 상태를 다시 읽어도 보류 정보가 유지됩니다.
+  state = S.validateState(copy(state));
+  // 다른 항목을 지워 공간이 생기면 보류했던 변경을 다시 보냅니다.
+  state = exchange(server, S.stage(state, data([todo('One edited', 't1'), todo('Three', 't3')])));
+  state = exchange(server, state);
+  assert.equal(S.pendingCount(state), 0);
+  assert.deepEqual(S.pendingSummary(state).quotaHeld, 0);
+  assert.deepEqual([...server.profile(account).rows.values()].filter(row => row.data).map(row => row.id).sort(), ['t1', 't3']);
+});
+test('Editing a held item retries it once with the new content', () => {
+  const server = new QuotaServer(1);
+  let state = exchange(server, fresh(data([todo('One', 't1'), todo('Two', 't2')])));
+  assert.equal(S.pendingSummary(state).quotaHeld, 1);
+  state = S.stage(state, data([todo('One', 't1'), todo('Two shorter', 't2')]));
+  assert.deepEqual(S.prepare(state).request.ops.map(op => op.id), ['t2']);
+});
+test('Malformed quota acknowledgements are rejected', () => {
+  const prepared = S.prepare(fresh(data([todo('One', 't1')])));
+  const op = prepared.request.ops[0];
+  const bad = { acks: [{ opId: op.opId, kind: op.kind, id: op.id, revision: 3, conflictId: null, rejected: 'quota' }], changes: [], cursor: 0, hasMore: false };
+  assert.throws(() => S.accept(prepared.state, bad), /Invalid operation acknowledgement/);
+  assert.throws(() => S.validateState({ ...copy(prepared.state), quotaHeld: [7] }), /Invalid/);
 });
 console.log(passed + ' offline sync core checks passed');

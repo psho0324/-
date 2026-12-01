@@ -62,6 +62,48 @@ Windows가 백그라운드 앱의 포커스를 거부하면 작업 표시줄에 
 
 참고: [Google 공급자](https://supabase.com/docs/guides/auth/social-login/auth-google), [인증 리디렉션](https://supabase.com/docs/guides/auth/redirect-urls), [이메일 인증](https://supabase.com/docs/guides/auth/auth-email-passwordless).
 
+## 005 용량 제한 적용 (운영자가 직접 실행)
+
+`supabase/migrations/005_planner_sync_quota.sql`은 계정별 저장 한도와 처리 기록 축소를 추가합니다. 작업 브랜치에서는 운영 Supabase에 적용하지 않았습니다. 아래 순서는 사용자가 운영 플래너 프로젝트에서 직접 실행합니다.
+
+무엇이 바뀌나요?
+
+- **계정별 한도**: 살아 있는 항목 20,000개, 항목 자료 전체 20MB, 삭제 표시를 포함한 전체 행 100,000개(기본값)
+  - 한도를 넘기게 만드는 변경만 그 항목 단위로 거절합니다.
+  - 삭제와 크기를 줄이는 수정은 한도를 넘은 상태에서도 항상 받습니다.
+  - 요청 전체를 실패시키지 않으므로 다른 변경과 받기는 계속됩니다.
+- **처리 기록**: `planner_sync_receipts`에 요청 전체(일정 내용 포함) 대신 지문의 SHA-256만 저장합니다.
+  - 같은 작업을 다시 보내면 이전과 같은 확인 응답을 돌려줍니다(재전송 안전).
+  - 기록은 90일(기본값)이 지나면 그 계정이 동기화할 때 정리됩니다.
+- **앱(이 브랜치의 다음 버전)**: 거절된 항목을 이 PC에 보관하고 "서버 저장 공간이 가득 찼어요" 안내를 보여 줍니다. 다른 기기에서 지우거나 한도가 늘면 다시 보냅니다.
+
+적용 순서:
+
+1. 적용 전에 **Database → Backups**에서 최근 백업이 있는지 확인합니다.
+2. SQL Editor에서 이미 적용한 `004_planner_sync.sql`은 다시 실행하지 않고, `005_planner_sync_quota.sql` 전체를 새 쿼리로 실행합니다. 한 트랜잭션이라 실패하면 아무것도 바뀌지 않습니다. 다시 실행해도 자료·사용량·한도는 그대로입니다.
+3. 확인 쿼리를 실행합니다(결과에 일정 내용은 나오지 않습니다).
+
+   ```sql
+   select * from public.planner_sync_limits;
+   select count(*) as accounts, sum(item_count) as items, sum(data_bytes) as bytes from public.planner_sync_heads;
+   select column_name from information_schema.columns
+   where table_schema='public' and table_name='planner_sync_receipts';  -- fingerprint 없이 fingerprint_hash가 있어야 합니다
+   ```
+
+4. 한도를 바꾸려면 다음을 실행합니다. 앱 사용자는 이 표를 읽거나 바꿀 수 없습니다.
+
+   ```sql
+   update public.planner_sync_limits set max_items=30000, max_bytes=31457280;
+   ```
+
+5. 전체 계정의 오래된 처리 기록을 한 번에 정리하려면 `select public.planner_sync_prune_receipts();`를 실행합니다. 정기 실행은 선택 사항입니다.
+
+주의할 점:
+
+- 005를 적용한 뒤 004를 다시 실행하면 옛 동기화 함수로 돌아가 오류가 납니다. 실수로 실행했다면 005를 다시 실행합니다.
+- 0.1.6 이하 앱은 거절 응답을 이해하지 못합니다. 한도에 걸리면 동기화가 "연결 대기"로 멈추고 기기 자료는 그대로 보관됩니다. 기본 한도는 일반 사용량보다 훨씬 커서 걸릴 가능성은 낮지만, 한도를 낮추기 전에는 새 버전을 먼저 배포합니다.
+- 보관 기간(90일)보다 오래 꺼져 있던 PC가 확인 응답을 받지 못한 요청을 다시 보내면 새 변경으로 처리됩니다. 그 사이 다른 기기가 같은 항목을 바꿨다면 두 내용이 충돌 기록에 남습니다.
+
 ## 자료 연결과 오프라인 동작
 
 - 로그인과 자료 연결은 분리합니다. 처음에는 기존 기기 자료를 계정에 저장하는 선택을 명시적으로 확인한 뒤 연결합니다. 로그인만으로 파일 전체를 업로드하지 않습니다.

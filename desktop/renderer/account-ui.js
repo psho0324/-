@@ -46,6 +46,7 @@
     if (!sync.connected) return ['ready', '로그인 완료 · 자료 연결 전'];
     if (sync.status === 'syncing') return ['syncing', '동기화 중'];
     if (sync.status === 'partial') return ['waiting', '큰 항목은 이 PC에만 저장됨'];
+    if (sync.status === 'quota-exceeded') return ['waiting', '서버 저장 공간이 가득 찼어요'];
     if (['offline', 'retry', 'retrying', 'error', 'waiting', 'auth-required'].includes(sync.status)) return ['waiting', '이 PC에 저장됨 · 동기화 연결 대기'];
     if (count(sync.pending)) return ['pending', `이 PC에 저장됨 · 동기화 대기 ${count(sync.pending)}건`];
     return ['connected', '자동 동기화 사용 중'];
@@ -97,6 +98,9 @@
     const kinds = { events: '일정', todos: '할 일', projects: '목표', categories: '카테고리', goalRecords: '실천 기록', goalDays: '실천일' };
     const names = held.map(item => `${kinds[item.kind] || '항목'} ‘${item.label}’`).join(', ');
     setText('account-oversized', held.length ? `${names}의 최신 내용은 크기가 커서 이 PC에만 저장했어요. 내용을 줄이면 자동으로 동기화해요. 다른 항목은 계속 동기화돼요.` : '');
+    const quota = sync.connected ? count(sync.quotaHeld) : 0;
+    visible('account-quota', quota > 0);
+    setText('account-quota', quota ? `서버 저장 공간이 가득 찼어요. 변경 ${quota}건은 이 PC에만 저장돼 있어요. 오래된 일정이나 긴 메모를 정리하면 자동으로 다시 올려요. 다른 변경은 계속 동기화돼요.` : '');
     visible('account-restoreNote', !!sync.connected);
     visible('account-recovery', recovering);
     $('account-resolveRecovery').disabled = busy || typeof api?.resolveRecovery !== 'function';

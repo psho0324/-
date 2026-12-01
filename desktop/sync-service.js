@@ -71,7 +71,7 @@ function createSyncService(options) {
     const auth = accountState(), profile = active();
     const authenticated = auth.authenticated === true && UUID.test(auth.user?.id || '');
     const connected = !!profile && !envelope.recovery;
-    const queue = connected ? Sync.pendingSummary(profile.engine) : { total: 0, sendable: 0, oversizedItems: [] };
+    const queue = connected ? Sync.pendingSummary(profile.engine) : { total: 0, sendable: 0, oversizedItems: [], quotaHeld: 0 };
     const sameAccount = authenticated && auth.needsLogin !== true && auth.user.id === envelope.activeAccountId;
     let status = 'guest';
     if (envelope.recovery) status = 'recovery-required';
@@ -83,6 +83,8 @@ function createSyncService(options) {
     else if (connected && !sameAccount) status = 'login-required';
     else if (connected && operationError) status = 'retry';
     else if (connected && queue.oversizedItems.length && !queue.sendable && !profile.hasMore) status = 'partial';
+    // 서버 저장 공간이 가득 차 일부 변경만 보류 중: 연결 오류가 아니며 다른 변경과 받기는 계속됩니다.
+    else if (connected && queue.quotaHeld && !queue.sendable && !profile.hasMore) status = 'quota-exceeded';
     else if (connected) status = !queue.total && !profile.hasMore && profile.lastSyncAt ? 'synced' : 'waiting';
     const problem = journalError || operationError || (envelope.recovery ?
       error('PLANNER_SYNC_RECOVERY', '중단된 계정 전환의 자료를 기기에 보존했어요. 어느 계정에도 자동으로 올리지 않아요.') : null) ||
@@ -93,7 +95,7 @@ function createSyncService(options) {
       needsLogin: connected && !sameAccount,
       status, user: connected ? { id: envelope.activeAccountId, email: profile.email || '' } :
         (authenticated ? { id: auth.user.id, email: typeof auth.user.email === 'string' ? auth.user.email : '' } : null),
-      pending: queue.sendable, oversizedItems: queue.oversizedItems, catchingUp: connected && profile.hasMore === true,
+      pending: queue.sendable, oversizedItems: queue.oversizedItems, quotaHeld: queue.quotaHeld || 0, catchingUp: connected && profile.hasMore === true,
       conflictCount: profile ? Math.max(profile.engine.conflictIds.length, profile.remoteConflictCount || 0) : 0,
       lastSyncAt: profile?.lastSyncAt || null,
       error: problem ? { code: problem.code || 'PLANNER_SYNC_RETRY', message: problem.message } : null,

@@ -10,9 +10,9 @@ on:
   push:
     branches: [main, 'fix/**']
     tags: ['v*']
-    paths: ['desktop/**', 'supabase/migrations/004_planner_sync.sql', 'supabase/tests/**', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'supabase/migrations/004_planner_sync.sql', 'supabase/migrations/005_planner_sync_quota.sql', 'supabase/tests/**', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['desktop/**', 'supabase/migrations/004_planner_sync.sql', 'supabase/tests/**', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'supabase/migrations/004_planner_sync.sql', 'supabase/migrations/005_planner_sync_quota.sql', 'supabase/tests/**', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
 permissions:
   contents: read
 concurrency:
