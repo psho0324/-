@@ -194,6 +194,29 @@ let passed = 0;
       await setLimits(defaults);
     });
 
+    await test('A deletion made while a growing edit was rejected for space still reaches the server', async () => {
+      const id = await newAccount();
+      const exchangePrepared = async (prepared) => {
+        const { ops, cursor, limit, deviceId } = prepared.request;
+        return S.accept(prepared.state, await sync(ops, cursor, limit, deviceId));
+      };
+      let state = S.createState({ accountId: id, deviceId: crypto.randomUUID(), data: { todos: [todo('t1')] } });
+      state = await exchangePrepared(S.prepare(state));
+      const used = Number((await admin('select data_bytes from public.planner_sync_heads where user_id=$1', [id])).rows[0].data_bytes);
+      await setLimits({ max_bytes: used }); // 가득 찬 계정
+      const grow = S.prepare(S.stage(state, { todos: [todo('t1', 'Synthetic task grown longer than the limit')] }));
+      state = S.stage(grow.state, { todos: [] }); // 응답 전에 삭제
+      const { ops, cursor, limit, deviceId } = grow.request;
+      state = S.accept(state, await sync(ops, cursor, limit, deviceId));
+      assert.equal(S.pendingSummary(state).quotaHeld, 0);
+      state = await exchangePrepared(S.prepare(state));
+      assert.equal(S.pendingCount(state), 0);
+      await as(id);
+      const row = (await sync()).changes.find(c => c.id === 't1');
+      assert.equal(row.data, null, 'the other PCs must see the deletion');
+      await setLimits(defaults);
+    });
+
     console.log(passed + ' planner quota SQL checks passed');
   } finally { await db.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

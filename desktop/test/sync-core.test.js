@@ -370,6 +370,22 @@ test('Editing a held item retries it once with the new content', () => {
   state = S.stage(state, data([todo('One', 't1'), todo('Two shorter', 't2')]));
   assert.deepEqual(S.prepare(state).request.ops.map(op => op.id), ['t2']);
 });
+test('A deletion made after a quota-rejected edit is still sent, not held', () => {
+  // 가득 찬 계정에서 항목을 키운 변경이 응답을 기다리는 동안 사용자가 그 항목을 지운 경우
+  const server = new Server();
+  let state = exchange(server, fresh(data([todo('Small', 't1')])));
+  state = S.stage(state, data([todo('Grown '.repeat(50), 't1')]));
+  const grow = S.prepare(state);
+  state = S.stage(grow.state, data([]));                       // 응답 전에 삭제
+  const op = grow.request.ops[0];
+  const rejected = { acks: [{ opId: op.opId, kind: op.kind, id: op.id, revision: null, conflictId: null, rejected: 'quota' }],
+    changes: [], cursor: grow.request.cursor, hasMore: false,
+    usage: { items: 1, bytes: 100, rows: 1, maxItems: 1, maxBytes: 100, maxRows: 10 } };
+  state = S.accept(state, rejected);
+  assert.equal(S.pendingSummary(state).quotaHeld, 0, 'a newer deletion must not be held');
+  const next = S.prepare(state);
+  assert.deepEqual(next.request.ops.map(o => [o.id, o.data]), [['t1', null]]);
+});
 test('Malformed quota acknowledgements are rejected', () => {
   const prepared = S.prepare(fresh(data([todo('One', 't1')])));
   const op = prepared.request.ops[0];

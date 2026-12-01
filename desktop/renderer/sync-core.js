@@ -325,8 +325,8 @@
         if (ack.rejected !== 'quota' || ack.revision !== null || ack.conflictId != null) throw new Error('Invalid operation acknowledgement');
         acknowledged.add(ack.opId);
         const key = keyOf(op.kind, op.id);
-        if (!state.pending[key]) state.pending[key] = op;
-        held.add(key);
+        // 응답을 기다리는 동안 더 새로운 변경(예: 삭제)이 생겼으면 보류하지 않고 그 변경을 보냅니다.
+        if (!state.pending[key]) { state.pending[key] = op; held.add(key); }
         continue;
       }
       if (!revision(ack.revision) || !ack.revision || (ack.conflictId != null && !UUID.test(ack.conflictId)))
