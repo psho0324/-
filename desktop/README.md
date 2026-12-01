@@ -113,7 +113,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-설치 파일 이름은 버전이 바뀌어도 `MyPlanner-Setup.exe`로 고정합니다. 공개 Release를 최신으로 지정하면 홈페이지에서 사용하는 주소를 유지할 수 있습니다.
+설치 파일 이름은 버전이 바뀌어도 `MyPlanner-Setup.exe`로 고정합니다. 홈페이지는 `config.js`의 `downloadVersion`으로 `releases/download/v버전/MyPlanner-Setup.exe` 주소를 만들어 표시 버전과 실제 파일을 맞춥니다. 아래 latest 주소는 항상 최신 공개 Release를 가리키는 직접 링크입니다.
 
 ```text
 https://github.com/psho0324/-/releases/latest/download/MyPlanner-Setup.exe

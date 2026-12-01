@@ -190,6 +190,15 @@
       return '';
     }
   }
+  const LATEST_INSTALLER = 'https://github.com/psho0324/-/releases/latest/download/MyPlanner-Setup.exe';
+  // 공식 설치 파일은 표시하는 버전의 Release 파일로 고정합니다(표시 버전 = 실제 파일).
+  function pinnedInstaller(version) {
+    return /^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/.test(version || '')
+      ? 'https://github.com/psho0324/-/releases/download/v' + version + '/MyPlanner-Setup.exe'
+      : '';
+  }
+  // Supabase에 닿지 못할 때 쓰는 기본 프로젝트 정보(projects.js)
+  const localProjects = () => (Array.isArray(window.projects) ? window.projects : []);
   function officialWindowsInstaller(href) {
     return /^https:\/\/github\.com\/psho0324\/-\/releases\/(?:latest\/download|download\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)\/MyPlanner-Setup\.exe$/.test(
       href
@@ -207,26 +216,33 @@
     $('#download-unsigned-notice').hidden = true;
     if (!downloadDialog.open) downloadDialog.showModal();
     try {
-      let data =
-        (await getMode()) === 2
-          ? (await api.publicDetail('project', id))?.data
-          : (await old('project')).find((project) => project.id === id);
+      let data;
+      try {
+        data =
+          (await getMode()) === 2
+            ? (await api.publicDetail('project', id))?.data
+            : (await old('project')).find((project) => project.id === id);
+      } catch (error) {
+        // Supabase에 닿지 못해도 기본 프로젝트 정보와 config.js의 다운로드 정보로 안내합니다.
+        data = localProjects().find((project) => project.id === id);
+        if (!data) throw error;
+      }
       if (request !== downloadRequest) return;
       if (!data) throw Error('현재 공개된 다운로드 안내가 없습니다.');
       const release = window.WORKSPACE_CONFIG?.desktopReleases?.[id];
+      const releaseFile = release?.ready === true ? pinnedInstaller(release.downloadVersion) : '';
       // Keep CMS publication visibility, custom URLs and pinned versions authoritative.
-      // A released installer can supply defaults before its URL is entered in the CMS.
-      if (!data.downloadUrl && release?.ready === true) data = { ...data, ...release };
+      // A released installer supplies defaults before its URL is entered in the CMS.
+      if (!data.downloadUrl && releaseFile) data = { ...data, ...release, downloadUrl: releaseFile };
+      // The moving "latest" URL could serve a different file than the version shown,
+      // so it is replaced by the installer of the displayed release version.
+      if (safeDownloadUrl(data.downloadUrl) === LATEST_INSTALLER) {
+        if (releaseFile)
+          data = { ...data, downloadUrl: releaseFile, downloadVersion: release.downloadVersion };
+        else if (pinnedInstaller(data.downloadVersion))
+          data = { ...data, downloadUrl: pinnedInstaller(data.downloadVersion) };
+      }
       const href = safeDownloadUrl(data.downloadUrl);
-      // The official latest URL always serves the published release, even when the
-      // CMS still contains an older version label. A pinned/custom URL stays as entered.
-      if (
-        release?.ready === true &&
-        href === 'https://github.com/psho0324/-/releases/latest/download/MyPlanner-Setup.exe' &&
-        safeDownloadUrl(release.downloadUrl) === href &&
-        release.downloadVersion
-      )
-        data = { ...data, downloadVersion: release.downloadVersion };
       const platform =
         { windows: 'Windows', macos: 'macOS', linux: 'Linux' }[data.downloadPlatform] || 'PC';
       $('#download-title').textContent = data.name + ' 다운로드';
@@ -533,15 +549,33 @@
       if (kind === 'idea') $('#idea-empty').hidden = state.total > 0;
     } catch {
       if (generation !== state.generation) return;
-      $('#' + kind + '-status').textContent =
-        '불러오지 못했습니다. 아래 버튼으로 다시 시도해 주세요.';
+      const local = localProjects().filter(
+        (p) => p.showInProjects !== false && (!filter || p.status === filter)
+      );
+      if (kind === 'project' && !state.items.length && local.length) {
+        // Supabase에 닿지 못해도 기본 프로젝트 카드와 다운로드 버튼은 보여 줍니다.
+        state.items = local;
+        state.total = local.length;
+        state.fallback = true;
+        renderProjects();
+        $('#empty').hidden = true;
+        $('#project-status').textContent =
+          '최신 정보를 불러오지 못해 기본 정보로 보여 드려요. 아래 버튼으로 다시 시도할 수 있어요.';
+      } else
+        $('#' + kind + '-status').textContent =
+          '불러오지 못했습니다. 아래 버튼으로 다시 시도해 주세요.';
       $('#' + kind + '-retry').hidden = false;
     } finally {
       if (generation === state.generation) state.loading = false;
     }
   }
   for (const kind of Object.keys(states)) {
-    $('#' + kind + '-retry').addEventListener('click', () => load(kind));
+    // 기본 정보로 보여 주던 목록은 처음부터 다시 불러옵니다.
+    $('#' + kind + '-retry').addEventListener('click', () => {
+      const reset = !!states[kind].fallback;
+      states[kind].fallback = false;
+      load(kind, reset);
+    });
     $('#' + kind + '-more').addEventListener('click', () => load(kind));
   }
   document.querySelectorAll('[data-filter]').forEach((button) =>
@@ -578,6 +612,11 @@
         renderEntries();
       }
     } catch {
+      if (!catalog.length && localProjects().length) {
+        catalog = localProjects();
+        updateCounts();
+        renderJournalFilters();
+      }
       $('#journal-picker-status').textContent = '프로젝트를 불러오지 못했어요. 다시 시도해 주세요.';
       $('#journal-picker-retry').hidden = false;
     } finally {

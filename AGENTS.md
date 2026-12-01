@@ -38,7 +38,7 @@
    openssl dgst -sha512 -binary MyPlanner-Setup.exe | base64 -w0
    ```
 
-6. **홈페이지 다운로드 버전 갱신**: 5단계가 확인된 뒤에만 `config.js`의 `desktopReleases.calendar.downloadVersion`을 새 버전으로 바꾸고 `python3 scripts/version-assets.py`로 `index.html`·`admin.html`의 캐시 키를 갱신합니다. 관리자 화면에서 별도 다운로드 주소를 등록했다면 그 주소가 우선합니다.
+6. **홈페이지 다운로드 버전 갱신**: 5단계가 확인된 뒤에만 `config.js`의 `desktopReleases.calendar.downloadVersion`을 새 버전으로 바꾸고 `python3 scripts/version-assets.py`로 `index.html`·`admin.html`의 캐시 키를 갱신합니다. 홈페이지의 다운로드 주소는 이 버전의 `releases/download/vX.Y.Z/MyPlanner-Setup.exe`로 만들어지므로 표시 버전과 실제 파일이 항상 같습니다. 관리자 화면에서 별도 다운로드 주소를 등록했다면 그 주소가 우선합니다.
 
 ## 폴더 구조
 
