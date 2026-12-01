@@ -79,7 +79,15 @@ Windows가 백그라운드 앱의 포커스를 거부하면 작업 표시줄에 
 
 적용 순서:
 
-1. 적용 전에 **Database → Backups**에서 최근 백업이 있는지 확인합니다.
+0. **용량 안내를 아는 새 앱 버전을 먼저 배포합니다.** 0.1.6 이하 앱은 한도에 걸려 거절되면 동기화가 양방향 모두 멈춥니다(기기 자료는 사라지지 않음). 기본 한도가 넉넉해 걸릴 가능성은 낮지만, 새 앱이 대부분 PC에 설치된 뒤 005를 적용합니다.
+1. 적용 전에 **Database → Backups**에서 최근 백업이 있는지 확인하고, 아래 쿼리로 한도에 가까운 계정이 없는지 봅니다. 사용자가 적은 시간에 적용합니다.
+
+   ```sql
+   select user_id, count(*) filter (where data is not null) as items,
+          sum(octet_length(data::text)) filter (where data is not null) as bytes, count(*) as rows
+   from public.planner_sync_items group by user_id order by bytes desc nulls last limit 10;
+   ```
+
 2. SQL Editor에서 이미 적용한 `004_planner_sync.sql`은 다시 실행하지 않고, `005_planner_sync_quota.sql` 전체를 새 쿼리로 실행합니다. 한 트랜잭션이라 실패하면 아무것도 바뀌지 않습니다. 다시 실행해도 자료·사용량·한도는 그대로입니다.
 3. 확인 쿼리를 실행합니다(결과에 일정 내용은 나오지 않습니다).
 
@@ -90,18 +98,19 @@ Windows가 백그라운드 앱의 포커스를 거부하면 작업 표시줄에 
    where table_schema='public' and table_name='planner_sync_receipts';  -- fingerprint 없이 fingerprint_hash가 있어야 합니다
    ```
 
-4. 한도를 바꾸려면 다음을 실행합니다. 앱 사용자는 이 표를 읽거나 바꿀 수 없습니다.
+4. 005 다음에 **따로 새 쿼리로** `VACUUM FULL public.planner_sync_receipts;`를 실행합니다. 열을 지워도 예전 처리 기록 속 일정 내용은 표를 다시 쓰기 전까지 디스크에 남기 때문입니다. 실행하는 동안 이 표가 잠깐 잠기므로 사용자가 적은 시간에 합니다.
+5. 한도를 바꾸려면 다음을 실행합니다. 앱 사용자는 이 표를 읽거나 바꿀 수 없습니다.
 
    ```sql
    update public.planner_sync_limits set max_items=30000, max_bytes=31457280;
    ```
 
-5. 전체 계정의 오래된 처리 기록을 한 번에 정리하려면 `select public.planner_sync_prune_receipts();`를 실행합니다. 정기 실행은 선택 사항입니다.
+6. 전체 계정의 오래된 처리 기록을 한 번에 정리하려면 `select public.planner_sync_prune_receipts();`를 실행합니다. 정기 실행은 선택 사항입니다.
 
 주의할 점:
 
 - 005를 적용한 뒤 004를 다시 실행하면 옛 동기화 함수로 돌아가 오류가 납니다. 실수로 실행했다면 005를 다시 실행합니다.
-- 0.1.6 이하 앱은 거절 응답을 이해하지 못합니다. 한도에 걸리면 동기화가 "연결 대기"로 멈추고 기기 자료는 그대로 보관됩니다. 기본 한도는 일반 사용량보다 훨씬 커서 걸릴 가능성은 낮지만, 한도를 낮추기 전에는 새 버전을 먼저 배포합니다.
+- 0.1.6 이하 앱은 거절 응답을 이해하지 못합니다. 한도에 걸리면 동기화가 "연결 대기"로 멈추고 기기 자료는 그대로 보관됩니다. 그래서 0번처럼 새 앱을 먼저 배포합니다. 새 앱도 보관 기간(90일)보다 오래 멈춰 있던 0.1.6 앱이 나중에 다시 보내는 옛 변경은 막지 못합니다(아래 항목).
 - 보관 기간(90일)보다 오래 꺼져 있던 PC가 확인 응답을 받지 못한 요청을 다시 보내면 새 변경으로 처리됩니다. 그 사이 다른 기기가 같은 항목을 바꿨다면 두 내용이 충돌 기록에 남습니다.
 
 ## 자료 연결과 오프라인 동작

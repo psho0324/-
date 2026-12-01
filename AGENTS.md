@@ -23,7 +23,7 @@
 1. **검사**: 작업 브랜치에서 GitHub Actions의 `Build Windows planner`(원본 테스트, 실제 Electron 실행, NSIS 빌드·패키지 검사, 무인 설치 후 실행, 다음 버전으로의 실제 업데이트·자료 보존, 앱 열기 링크 등록·삭제)와 `Test website`가 모두 통과했는지 확인합니다. 결과, 변경 내용, 확인하지 못한 항목을 사용자에게 보고합니다.
 2. **사용자 승인**: 사용자가 “배포해”라고 명시할 때까지 기다립니다.
 3. **버전 변경**: `desktop/package.json`과 `desktop/package-lock.json`의 버전을 함께 올리고 `desktop/CHANGES.md`·`desktop/RELEASE_NOTES.md`를 정리한 뒤 main에 병합합니다. 기존 공개 태그를 덮어쓰지 않습니다.
-4. **태그**: `desktop/package.json`과 같은 `vX.Y.Z` 태그를 푸시합니다. 태그 실행에서만 `release` 작업이 설치 파일·`SHA256SUMS.txt`·`latest.yml`·blockmap·검사 기록을 Release로 공개합니다.
+4. **태그**: `desktop/package.json`과 같은 `vX.Y.Z` 태그를 푸시합니다. Claude 작업 환경에서는 태그 push가 막혀 있을 수 있으므로 태그는 사용자나 Codex가 올립니다. 태그 실행에서만 `release` 작업이 설치 파일·`SHA256SUMS.txt`·`latest.yml`·blockmap·검사 기록을 Release로 공개합니다.
 
    ```bash
    git tag vX.Y.Z

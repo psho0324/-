@@ -28,6 +28,7 @@ test('AGENTS.md holds work rules, release procedure, folder layout and test comm
   const expected = ['검사', '승인', '버전', '태그', '크기·해시', '홈페이지'];
   assert.equal(steps.length, expected.length, 'release steps: ' + steps.join(' / '));
   steps.forEach((step, i) => assert.ok(step.includes(expected[i]), `step ${i + 1} should be about ${expected[i]}: ${step}`));
+  assert.match(release, /태그는 사용자나 Codex가/, 'the tag step names who pushes tags');
   for (const command of ['npm test', 'npm run test:renderer', 'npm run test:planner-sync', 'npm run build'])
     assert.ok(text.includes(command), 'missing command: ' + command);
   for (const folder of ['desktop/', 'supabase/migrations/', 'tests/', '.github/workflows/'])
