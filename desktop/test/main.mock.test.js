@@ -16,6 +16,7 @@ const handlers = {};
 const ipcOn = {};
 const appEvents = {};
 let dialogOpen = { canceled: false, filePaths: [] };
+let dialogSave = { canceled: true };
 let dialogMsg = { response: 0 };
 let msgBoxCalls = 0;
 let autoFlush = false;
@@ -59,7 +60,7 @@ const fakeElectron = {
   Tray: class { constructor() { log.trays++; this.h = {}; } setToolTip() {} setContextMenu(m) { this.menu = m; } on(n, f) { this.h[n] = f; } },
   Menu: { buildFromTemplate: (t) => t },
   nativeImage: { createFromPath: () => ({ resize: () => ({}) }) },
-  dialog: { showOpenDialog: async () => dialogOpen, showMessageBox: async () => { msgBoxCalls++; return dialogMsg; } },
+  dialog: { showOpenDialog: async () => dialogOpen, showSaveDialog: async () => dialogSave, showMessageBox: async () => { msgBoxCalls++; return dialogMsg; } },
   shell: { openPath: async (p) => { log.opened.push(p); return ''; } },
 };
 const origLoad = Module._load;
@@ -238,6 +239,24 @@ const sample = (n) => ({ events: Array.from({ length: n }, (_, i) => ({ id: 'e' 
     assert.strictEqual(r.info.custom, false);
     dialogOpen = { canceled: true, filePaths: [] };
     assert.ok((await handlers['storage:chooseFolder']()).canceled);
+  });
+
+  await test('문제 보고 파일: 버전·저장 방식·최근 오류를 담고 일정 내용·이메일은 빼고 저장', async () => {
+    const secretTitle = 'Synthetic private clinic visit';
+    const d = sample(1); d.events[0].title = secretTitle; d.events[0].memo = 'Synthetic memo text';
+    await handlers['data:save'](null, d);
+    ipcOn['diagnostics:renderer-error'](null, { source: 'renderer', message: `TypeError while drawing ${secretTitle} for someone@example.com` });
+    assert.strictEqual(typeof (await handlers['backups:restore'](null, '../not-a-backup.json')).error, 'string');
+    const target = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'planner-report-')), 'report.txt');
+    dialogSave = { canceled: false, filePath: target };
+    assert.deepStrictEqual(await handlers['diagnostics:report'](), { saved: true, name: 'report.txt' });
+    const text = fs.readFileSync(target, 'utf8');
+    for (const expected of [require('../package.json').version, '저장 방식: 기본 폴더', 'TypeError while drawing', 'backups:restore'])
+      assert.ok(text.includes(expected), expected + '\n' + text);
+    for (const secret of [secretTitle, 'Synthetic memo text', 'someone@example.com'])
+      assert.ok(!text.includes(secret), 'report contains ' + secret);
+    dialogSave = { canceled: true };
+    assert.deepStrictEqual(await handlers['diagnostics:report'](), { canceled: true });
   });
 
   autoFlush = false;

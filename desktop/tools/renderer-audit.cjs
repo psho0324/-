@@ -226,6 +226,22 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#toast .toast-btn').click();
     assert(await page.locator('#page-settings').isVisible(), 'Backup action did not open settings');
   }, true);
+  await scenario('Settings creates a problem report file through the native app', blank(), async page => {
+    await page.evaluate(() => {
+      window.__reports = 0;
+      window.plannerDiagnostics = { saveReport: async () => { window.__reports++; return { saved: true, name: '내플래너-문제보고-20261104-1000.txt' }; }, reportError() {} };
+    });
+    await page.locator('[data-nav="settings"]').click();
+    const button = page.locator('#set-report');
+    assert(await button.isVisible(), 'Problem report button is not shown');
+    assert.match(await page.locator('#set-reportRow').textContent(), /제목·메모[\s\S]*이메일[\s\S]*토큰[\s\S]*사용자 이름/);
+    await button.click();
+    await page.waitForFunction(() => document.querySelector('#set-reportMsg').textContent.includes('문제보고'));
+    assert.equal(await page.evaluate(() => window.__reports), 1);
+    await page.evaluate(() => { window.plannerDiagnostics.saveReport = async () => { throw new Error('Synthetic failure'); }; });
+    await button.click();
+    await page.waitForFunction(() => document.querySelector('#set-reportMsg').classList.contains('err'));
+  }, true);
   await scenario('Rejected native backup/folder/restore calls show recoverable feedback', blank(), async page => {
     await page.locator('[data-nav="settings"]').click();
     await page.locator('#set-folderOpen').click();

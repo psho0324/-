@@ -1,6 +1,13 @@
 (() => {
   'use strict';
 
+  // 화면에서 난 오류는 설치한 앱의 최근 오류 기록(문제 보고)에 남깁니다. 내용은 main에서 개인 정보를 지운 뒤 저장해요.
+  const reportScreenError = (source, error) => {
+    try { window.plannerDiagnostics?.reportError(source, error && error.message ? error.message : String(error || '')); } catch { /* 기록 실패는 무시 */ }
+  };
+  window.addEventListener('error', (e) => reportScreenError('screen', e.error || e.message));
+  window.addEventListener('unhandledrejection', (e) => reportScreenError('promise', e.reason));
+
   const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange } = window.Recurrence;
   const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -2590,6 +2597,20 @@
         msg.className = 'set-msg err';
       } finally { button.disabled = false; }
     };
+    // 문제 보고 파일: 개인 정보를 뺀 진단 내용을 설치한 앱이 파일로 저장합니다.
+    $('#set-report').addEventListener('click', async (e) => {
+      const button = e.currentTarget, msg = $('#set-reportMsg');
+      if (!window.plannerDiagnostics || button.disabled) return;
+      button.disabled = true;
+      try {
+        const r = await window.plannerDiagnostics.saveReport();
+        msg.textContent = r && r.saved ? `저장했어요: ${r.name}. 문제를 알릴 때 이 파일을 함께 보내 주세요.` : '';
+        msg.className = 'set-msg ok';
+      } catch {
+        msg.textContent = '문제 보고 파일을 만들지 못했어요. 저장할 위치의 쓰기 권한을 확인한 뒤 다시 시도해 주세요.';
+        msg.className = 'set-msg err';
+      } finally { button.disabled = false; }
+    });
     $('#set-folderOpen').addEventListener('click', (e) => nativeAction(e.currentTarget, '#set-folderMsg', async () => {
       if (await N().openFolder()) throw new Error('Open folder failed');
     }, '저장 폴더를 열지 못했어요. 폴더가 있는지 확인한 뒤 다시 시도해 주세요.'));
@@ -3002,6 +3023,7 @@
   }
 
   function renderSettings() {
+    $('#set-reportRow').hidden = !window.plannerDiagnostics;
     $('#set-theme').value = window.PlannerTheme.getMode();
     $('#set-category-list').replaceChildren(...data.categories.map((c) =>
       h('div', { class: 'category-manage-row' },

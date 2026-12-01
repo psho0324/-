@@ -16,6 +16,12 @@ contextBridge.exposeInMainWorld('plannerApp', {
   },
 });
 
+// 문제 보고: 개인 정보를 뺀 진단 파일을 저장하고, 화면 오류를 최근 오류 기록에 남깁니다.
+contextBridge.exposeInMainWorld('plannerDiagnostics', {
+  saveReport: () => ipcRenderer.invoke('diagnostics:report'),
+  reportError: (source, message) => ipcRenderer.send('diagnostics:renderer-error', { source: String(source || 'screen'), message: String(message || '') }),
+});
+
 // Credentials and network requests stay in the native main process.
 contextBridge.exposeInMainWorld('plannerAccount', {
   getState: () => ipcRenderer.invoke('account:state'),

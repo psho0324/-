@@ -50,7 +50,7 @@
 | `tests/` | 홈페이지·SQL·빌드·저장소 규칙 테스트 |
 | `supabase/schema.sql`, `supabase/migrations/` | 데이터베이스 SQL. 번호 순서로 적용합니다 |
 | `supabase/tests/` | 플래너 동기화 SQL 테스트(PGlite) |
-| `desktop/main.js`, `preload.js`, `store.js`, `sync-service.js`, `account-service.js`, `reminders.js`, `updater.js`, `app-return.js` | 앱 본체(Electron 메인 프로세스) |
+| `desktop/main.js`, `preload.js`, `store.js`, `sync-service.js`, `account-service.js`, `reminders.js`, `updater.js`, `app-return.js`, `diagnostics.js` | 앱 본체(Electron 메인 프로세스) |
 | `desktop/renderer/` | 앱 화면. `recurrence.js`·`goals.js`·`quickadd.js`·`holidays.js`·`sync-core.js`는 Node 테스트와 같이 쓰는 순수 모듈입니다 |
 | `desktop/test/` | Node 테스트(가짜 Electron 포함) |
 | `desktop/tools/` | 화면 검사(Playwright), 실제 Electron·설치·업데이트 검사, 패키지 검사 |
