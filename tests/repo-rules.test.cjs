@@ -47,4 +47,27 @@ test('README, SETUP and CHANGES point to AGENTS.md instead of repeating the rele
   assert.deepEqual(repeats, [], 'only AGENTS.md states the release rule');
 });
 
+// GitHub Actions의 Node.js 20 지원 종료: 아래 메이저 버전부터 node24로 실행됩니다.
+// 2026-12-01 각 저장소의 action.yml(runs.using)에서 확인했습니다. upload-pages-artifact는
+// composite이므로 내부에서 쓰는 upload-artifact가 node24인 v5부터 해당합니다.
+const NODE24_FROM = {
+  'actions/checkout': 5,
+  'actions/setup-node': 5,
+  'actions/upload-artifact': 6,
+  'actions/download-artifact': 7,
+  'actions/upload-pages-artifact': 5,
+  'actions/deploy-pages': 5
+};
+test('Workflows use action versions that run on Node.js 24', () => {
+  const dir = path.join(root, '.github/workflows');
+  const old = [];
+  for (const file of fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    for (const [, action, major] of read('.github/workflows/' + file).matchAll(/uses:\s*([\w.-]+\/[\w.-]+)@v(\d+)/g)) {
+      assert.ok(action in NODE24_FROM, `${file}: ${action} is not in the checked list`);
+      if (Number(major) < NODE24_FROM[action]) old.push(`${file}: ${action}@v${major}`);
+    }
+  }
+  assert.deepEqual(old, [], 'actions still on Node.js 20');
+});
+
 console.log(`${passed} repository rule checks passed`);
