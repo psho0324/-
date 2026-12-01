@@ -94,7 +94,7 @@ npm run test:package
 
 ### GitHub Actions와 Release
 
-**모든 배포는 사용자가 확인하고 승인한 뒤에만 진행한다.** 검사 결과·변경 내용·미확인 항목을 먼저 보고하고 사용자가 “배포해”라고 명시한 뒤에만 main 병합, 버전 올리기, 태그 푸시, Release 공개, 홈페이지 다운로드 버전 변경을 진행합니다. 검사 통과는 배포 승인을 대신하지 않습니다. [배포 규칙](docs/auto-update.md#이후-버전-배포-기준)을 따릅니다.
+배포 승인 규칙과 순서는 저장소 루트의 [AGENTS.md](../AGENTS.md#배포-절차)를 따릅니다. 아래는 Windows 워크플로가 하는 일입니다.
 
 저장소 루트 `.github/workflows/desktop.yml`은 `windows-latest`에서 아래 순서로 실행하도록 구성합니다.
 
@@ -106,7 +106,7 @@ npm run test:package
 6. 설치 파일의 SHA-256 생성, 결과와 스크린샷을 아티팩트로 보관
 7. 앞 단계가 성공한 **버전 태그 실행에서만** GitHub Releases에 설치 파일·체크섬·`latest.yml`·blockmap(생성 시)·검사 기록 공개. 다음 패치 테스트용 파일은 공개하지 않음
 
-`main` 브랜치 변경과 수동 실행은 검사 및 아티팩트 제작용입니다. 공개는 `desktop/package.json` 버전과 일치하는 `v0.1.0` 같은 태그를 푸시할 때만 진행합니다. 다음 태그 명령은 사용자에게 배포 승인을 받은 뒤에만 실행합니다. 예를 들어 버전이 `0.1.0`일 때:
+`main` 브랜치 변경과 수동 실행은 검사 및 아티팩트 제작용입니다. 공개는 `desktop/package.json` 버전과 일치하는 `v0.1.0` 같은 태그를 푸시할 때만 진행합니다. 태그는 [AGENTS.md](../AGENTS.md#배포-절차)의 승인 이후 단계에서만 푸시합니다. 예를 들어 버전이 `0.1.0`일 때:
 
 ```bash
 git tag v0.1.0
@@ -119,7 +119,7 @@ git push origin v0.1.0
 https://github.com/psho0324/-/releases/latest/download/MyPlanner-Setup.exe
 ```
 
-홈페이지의 `config.js` → `desktopReleases.calendar.ready`와 다운로드 버전은 사용자 승인 후 실제 Release의 설치 파일이 준비되고 검사 결과를 확인한 뒤에만 변경합니다. 그전에는 설치 파일 준비 중 상태를 유지합니다. 관리자에서 별도 다운로드 주소를 지정한 경우에는 그 설정을 우선합니다.
+홈페이지의 `config.js` → `desktopReleases.calendar.ready`와 다운로드 버전은 [AGENTS.md](../AGENTS.md#배포-절차)의 공개 파일 크기·해시 확인 뒤에만 바꿉니다. 관리자에서 별도 다운로드 주소를 지정한 경우에는 그 설정을 우선합니다.
 
 ### 검증 상태 기록
 
