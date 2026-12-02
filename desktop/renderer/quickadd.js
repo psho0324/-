@@ -35,9 +35,18 @@
       .replace(new RegExp(`(\\s)다\\s*담\\s*주${WORD_END}`, 'g'), '$1다다음주')
       .replace(new RegExp(`(\\s)담\\s*주${WORD_END}`, 'g'), '$1다음주')
       .replace(new RegExp(`(\\s)담\\s*달${WORD_END}`, 'g'), '$1다음달')
-      .replace(new RegExp(`(\\s)낼\\s*모레${WORD_END}`, 'g'), '$1모레')
+      .replace(new RegExp(`(\\s)(?:낼|내일)\\s*모레${WORD_END}`, 'g'), '$1모레')
       .replace(new RegExp(`(\\s)낼${WORD_END}`, 'g'), '$1내일')
-      .replace(/([일월화수목금토])욜(?=\s|$|에|까지|부터|마다|날)/g, '$1요일');
+      .replace(/([일월화수목금토])욜(?=\s|$|에|까지|부터|마다|날)/g, '$1요일')
+      // 날짜 뒤에 붙은 (요일)은 지웁니다: 12/25(금), 12월 25일 (금)
+      .replace(/(\d{1,2}\s*[/.]\s*\d{1,2}|\d{1,2}\s*일)\s*\(\s*[일월화수목금토](?:\s*요일)?\s*\)/g, '$1');
+    // 날짜 기간을 "~"로 쓴 경우 "A부터 B까지"로 읽습니다: 12/24~12/26, 12월 24일~26일, 24~26일, 12/24~26
+    // (시각 범위 9시~10시·09:00~10:00과 요일 범위 월~금은 여기서 바꾸지 않습니다)
+    const DATE_TOKEN = '\\d{4}\\s*년\\s*\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}|\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|\\d{1,2}[/.]\\d{1,2}|\\d{1,2}\\s*일';
+    rest = rest
+      .replace(new RegExp(`(${DATE_TOKEN})\\s*[~～]\\s*(${DATE_TOKEN})(?![\\d/.:])`, 'g'), '$1부터 $2까지')
+      .replace(/(^|\s)(\d{1,2})\s*[~～]\s*(\d{1,2})\s*일(?=\s|$|에|까지)/g, '$1$2일부터 $3일까지')
+      .replace(/(^|\s)(\d{1,2})[/.](\d{1,2})\s*[~～]\s*(\d{1,2})(?=\s|$)/g, '$1$2/$3부터 $2/$4까지');
     const take = (re) => { const m = rest.match(re); if (m) rest = rest.replace(m[0], ' '); return m; };
     let force = null;
     const invalid = (message) => {
@@ -67,7 +76,15 @@
 
     // ---- 반복: 매일 / 매주(요일) / 격주 / N일·주·개월·년마다 / 매달(N일) / 매년
     // 일정 하나는 시작 요일 하나로만 반복되므로 평일·주말·여러 요일 반복은 조용히 바꾸지 않고 막습니다.
-    if (/(^|\s)(?:평일|주중)(?=\s|$|에|마다|만)|(^|\s)주말\s*마다|(^|\s)매\s*주\s*말|(^|\s)(?:매\s*주|격\s*주)\s*[일월화수목금토](?:\s*[,·/]?\s*[일월화수목금토])+(?:\s*요일)?(?=\s|$|마다)/.test(rest)) {
+    const JOIN = '\\s*(?:[,·/]|와|과|하고|랑|이랑)?\\s*';
+    if (new RegExp(`(^|\\s)[일월화수목금토](?:\\s*요일)?\\s*[~～-]\\s*[일월화수목금토](?:\\s*요일)?(?=\\s|$|에|까지|마다)`).test(rest)) {
+      invalid('요일 범위(월~금)는 여러 요일 반복인지 기간인지 알 수 없어요. 기간이면 “월요일부터 금요일까지 …”, 반복이면 “매주 월요일 …”처럼 요일마다 따로 추가해 주세요.');
+    }
+    if (/(^|\s)(?:평일|주중)(?=\s|$|에|마다|만)|(^|\s)주말\s*마다|(^|\s)매\s*주\s*말|(^|\s)(?:매\s*주|격\s*주)\s*[일월화수목금토](?:\s*[,·/]?\s*[일월화수목금토])+(?:\s*요일)?(?=\s|$|마다)/.test(rest) ||
+        // 매주 화요일 목요일 / 매주 화요일, 목 / 화요일 목요일마다
+        new RegExp(`(^|\\s)(?:매\\s*주|격\\s*주)\\s*[일월화수목금토]\\s*요일(?:${JOIN}[일월화수목금토]\\s*요일)+`).test(rest) ||
+        new RegExp(`(^|\\s)(?:매\\s*주|격\\s*주)\\s*[일월화수목금토]\\s*요일\\s*[,·/]\\s*[일월화수목금토](?=\\s|$|마다)`).test(rest) ||
+        new RegExp(`(^|\\s)[일월화수목금토]\\s*요일(?:${JOIN}[일월화수목금토]\\s*요일)+\\s*마다`).test(rest)) {
       invalid('평일·주말처럼 여러 요일을 반복하는 일정은 아직 빠른 추가로 만들 수 없어요. “매주 월요일 …”처럼 요일마다 따로 추가해 주세요.');
     }
     const W = '([일월화수목금토])\\s*요일';
@@ -79,6 +96,10 @@
       [new RegExp(`(^|\\s)${W}\\s*마다${R_END}`), (x) => ({ unit: '주', n: 1, dow: x[2] })],
       [new RegExp(`(^|\\s)매\\s*(?:달|월)(?:\\s*(\\d{1,2})\\s*일)?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '달', n: 1, day: x[2] })],
       [new RegExp(`(^|\\s)매\\s*(?:년|해)(?:\\s*마다)?${R_END}`), () => ({ unit: '년', n: 1 })],
+      [new RegExp(`(^|\\s)(?:매\\s*일\\s*매\\s*일|날\\s*마다)${R_END}`), () => ({ unit: '일', n: 1 })],
+      [new RegExp(`(^|\\s)(?:격\\s*일|이틀\\s*마다)${R_END}`), () => ({ unit: '일', n: 2 })],
+      [new RegExp(`(^|\\s)(?:(한|두|세|네)\\s*)?(일주일|주|달|해)\\s*마다(?:\\s*${W})?(?:\\s*마다)?${R_END}`),
+        (x) => ({ unit: x[3] === '일주일' ? '주' : x[3], n: x[2] ? { 한: 1, 두: 2, 세: 3, 네: 4 }[x[2]] : 1, dow: x[4] })],
       [new RegExp(`(^|\\s)매\\s*일(?:\\s*마다)?${R_END}`), () => ({ unit: '일', n: 1 })],
     ];
     const repeats = [];
@@ -101,6 +122,10 @@
       if (r.day != null) repeatDay = +r.day;
     }
     if (out.repeat !== 'none' && force === 'todo') invalid('반복은 일정으로만 만들 수 있어요. “할 일:”을 빼고 일정으로 추가해 주세요.');
+    // 말일 반복은 시작일의 날짜로 반복하는 방식으로 나타낼 수 없어 막습니다(31일 반복은 짧은 달에 그 달 마지막 날로 표시).
+    if (out.repeat === 'monthly' && /(^|\s)(?:말일|월말|마지막\s*날)(?=\s|$|에|까지|마다)/.test(rest)) {
+      invalid('말일 반복은 아직 만들 수 없어요. “매달 31일 …”로 입력하면 31일이 없는 달은 그 달 마지막 날에 표시돼요.');
+    }
 
     // ---- 시각: 두 시각은 명시적인 연결 기호가 있을 때만 범위입니다.
     // 콜론 표기는 24시간제, 말머리 없는 한국어 시각은 기존 오전/오후 추정을 유지합니다.
@@ -199,14 +224,24 @@
       rest = rest.slice(0, g.index) + ' ' + rest.slice(g.index + g[0].length);
       return g;
     };
-    const fixed = (g, d) => ({ mark: g.mark, at: () => d });
+    const fixed = (g, d, type = 'fixed') => ({ mark: g.mark, type, at: () => d });
+    const addMonths = (d, n) => { // 같은 날짜, 없는 날은 그 달 마지막 날
+      const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate();
+      return new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last));
+    };
+    const COUNT = { 한: 1, 두: 2, 세: 3, 네: 4, 일: 1 };
     const readDate = () => {
       let g;
       if ((g = grab(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/))) return fixed(g, ymd(+g[1], +g[2], +g[3]));
-      if ((g = grab(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) { const mo = +g[1], d = +g[2]; return { mark: g.mark, at: (floor) => nextMD(mo, d, floor) }; }
+      if ((g = grab(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) return fixed(g, ymd(+g[1], +g[2], +g[3]));
+      if ((g = grab(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) { const mo = +g[1], d = +g[2]; return { mark: g.mark, type: 'md', at: (floor) => nextMD(mo, d, floor) }; }
       if ((g = grab(new RegExp(`(^|\\s)(오늘|내일|모레|글피|어제|그저께)${SUF}`)))) return fixed(g, addDays(today, { 오늘: 0, 내일: 1, 모레: 2, 글피: 3, 어제: -1, 그저께: -2 }[g[2]]));
       if ((g = grab(/(\d+)\s*일\s*(뒤|후)/))) return fixed(g, addDays(today, +g[1]));
       if ((g = grab(/(\d+)\s*주\s*(뒤|후)/))) return fixed(g, addDays(today, +g[1] * 7));
+      if ((g = grab(new RegExp(`(^|\\s)(이틀|사흘|나흘)\\s*(뒤|후)${SUF}`)))) return fixed(g, addDays(today, { 이틀: 2, 사흘: 3, 나흘: 4 }[g[2]]));
+      if ((g = grab(new RegExp(`(^|\\s)(?:일주일|한\\s*주)\\s*(뒤|후)${SUF}`)))) return fixed(g, addDays(today, 7));
+      if ((g = grab(new RegExp(`(^|\\s)(\\d+|한|두|세|네)\\s*(?:달|개월)\\s*(뒤|후)${SUF}`)))) return fixed(g, addMonths(today, COUNT[g[2]] || +g[2]));
+      if ((g = grab(new RegExp(`(^|\\s)(\\d+|일|한)\\s*(?:년|해)\\s*(뒤|후)${SUF}`)))) return fixed(g, addMonths(today, 12 * (COUNT[g[2]] || +g[2])));
       if ((g = grab(/(이번|다음|다다음)\s*주\s*([일월화수목금토])\s*요일?/))) {
         // 주의 첫날(설정의 주 시작일)부터 셉니다. 월요일 시작이면 "이번주 일요일"은 다가오는 일요일입니다.
         const base = addDays(today, -((today.getDay() - weekStart + 7) % 7) + { 이번: 0, 다음: 7, 다다음: 14 }[g[1]]);
@@ -217,9 +252,9 @@
         return fixed(g, ymd(target.getFullYear(), target.getMonth() + 1, +g[2]));
       }
       if ((g = grab(new RegExp(`(^|\\s)(다다음|다음)\\s*주${SUF}`)))) return fixed(g, addDays(today, g[2] === '다음' ? 7 : 14));
-      if ((g = grab(/([일월화수목금토])\s*요일/))) { const dow = DOW.indexOf(g[1]); return { mark: g.mark, at: (floor) => nextDow(dow, floor) }; }
-      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})[/.](\\d{1,2})(?!\\s*[시분\\d:])${SUF}`)))) { const mo = +g[2], d = +g[3]; return { mark: g.mark, at: (floor) => nextMD(mo, d, floor) }; }
-      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})\\s*일${SUF}`)))) { const day = +g[2]; return { mark: g.mark, at: (floor) => nextDay(day, floor) }; }
+      if ((g = grab(/([일월화수목금토])\s*요일/))) { const dow = DOW.indexOf(g[1]); return { mark: g.mark, type: 'dow', at: (floor) => nextDow(dow, floor) }; }
+      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})[/.](\\d{1,2})(?!\\s*[시분\\d:])${SUF}`)))) { const mo = +g[2], d = +g[3]; return { mark: g.mark, type: 'md', at: (floor) => nextMD(mo, d, floor) }; }
+      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})\\s*일${SUF}`)))) { const day = +g[2]; return { mark: g.mark, type: 'day', at: (floor) => nextDay(day, floor) }; }
       return null;
     };
     let date = null;
@@ -238,8 +273,13 @@
       else rangeEnd = last;
     } else if (first) {
       const d = first.at(today);
+      // "매주 월요일까지 보고", "매달 25일까지 카드값"은 마감처럼 그날 반복합니다(반복 종료일이 아님).
+      const deadline = first.mark === '까지' && (
+        (out.repeat === 'weekly' && first.type === 'dow' && repeatDow == null) ||
+        (out.repeat === 'monthly' && first.type === 'day' && repeatDay == null) ||
+        (out.repeat === 'yearly' && first.type === 'md'));
       if (!d) invalid();
-      else if (out.repeat !== 'none' && first.mark === '까지') {
+      else if (out.repeat !== 'none' && first.mark === '까지' && !deadline) {
         if (d < today) invalid('끝 날짜가 시작 날짜보다 빨라요. 날짜를 확인해 주세요.');
         else until = d; // "1월 1일까지 매일" → 오늘부터 1월 1일까지
       } else date = d;
@@ -272,7 +312,7 @@
     if ((date && !Number.isFinite(date.getTime())) || (dur != null && !Number.isFinite(dur))) invalid();
     if (out.invalid) { out.title = String(input || '').trim(); return out; }
     // 날짜처럼 보이지만 읽지 못한 말이 제목에 남았으면 막지는 않고 미리보기에서 알립니다.
-    const unread = title.match(/(^|\s)((?:이번|다음|다다음|저번|지난)\s*주(?:말)?|주말|[일월화수목금토]요일|매일|매주|매달|매월|매년|격주|오늘|내일|모레|글피|어제|[월화수목금토일]{3,}|화목|월수|월금|수금|토일|월화|목금|금토|화수)(?=\s|$|에|까지|부터|마다)/);
+    const unread = title.match(/(^|\s)((?:이번|다음|다다음|저번|지난)\s*(?:주(?:말)?|달)|주말|말일|월말|월초|연말|연초|\d+\s*일\s*(?:간|동안)|[일월화수목금토]요일|매일|매주|매달|매월|매년|격주|오늘|내일|모레|글피|어제|[월화수목금토일]{3,}|화목|월수|월금|수금|토일|월화|목금|금토|화수)(?=\s|$|에|까지|부터|마다)/);
     if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
     out.kind = force || (out.allDay || hasTime || out.repeat !== 'none' || rangeEnd ? 'event' : 'todo');
     if (out.kind === 'event') {
