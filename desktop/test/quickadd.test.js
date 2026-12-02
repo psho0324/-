@@ -187,7 +187,7 @@ const unread = (input, word, exp) => {
   for (const [k, v] of Object.entries(exp)) assert.strictEqual(r[k], v, `"${input}" → ${k}: ${r[k]} (기대 ${v})`);
   n++; console.log('PASS (경고) ' + input);
 };
-unread('주말 장보기', '주말', { kind: 'todo', title: '주말 장보기', date: null });
+t('주말 장보기', { kind: 'event', allDay: true, title: '장보기', start: '2026-11-07', end: '2026-11-08' }); // 주말 = 그 주 토~일(사용자 결정)
 unread('월요일 화요일 회의', '화요일', { date: '2026-11-09', title: '화요일 회의' });
 unread('월수금 7시 운동', '월수금', { kind: 'event', repeat: 'none' });
 t('금요일 2시부터 4시까지 1일 1커밋 회의', { title: '1일 1커밋 회의', start: '2026-11-06T14:00', end: '2026-11-06T16:00' }); // 시각의 "부터"는 날짜 기간이 아님
@@ -240,8 +240,53 @@ blocked('월요일~금요일 출근', '여러 요일');
 blocked('매달 말일 카드값', '말일');
 t('매주 월요일 일 정리', { start: '2026-11-09', repeat: 'weekly', title: '일 정리' }); // 요일 뒤의 "일"은 요일이 아님
 // 읽지 못한 날짜 말은 경고
-unread('말일까지 보고서', '말일', { kind: 'todo' });
 unread('다음달까지 보고서', '다음달', { kind: 'todo' });
-unread('월말 정산', '월말', { kind: 'todo' });
 unread('오늘부터 3일간 출장', '3일간', { date: '2026-11-04' });
+
+// ---- 2차 보완 (기준일 2026-11-04 수)
+// 주말 = 토~일 이틀: 일정이면 이틀 종일, 할 일이면 일요일 마감
+t('이번 주말 대청소', { kind: 'event', allDay: true, title: '대청소', start: '2026-11-07', end: '2026-11-08' });
+t('이번주말 대청소', { start: '2026-11-07', end: '2026-11-08', title: '대청소' });
+t('주말에 등산', { start: '2026-11-07', end: '2026-11-08', title: '등산' });
+t('다음 주말 캠핑', { start: '2026-11-14', end: '2026-11-15', title: '캠핑' });
+t('담주 주말 캠핑', { start: '2026-11-14', end: '2026-11-15', title: '캠핑' });
+t('주말까지 보고서', { kind: 'todo', date: '2026-11-08', title: '보고서' });
+t('할 일: 이번 주말 대청소', { kind: 'todo', date: '2026-11-08', title: '대청소' });
+blocked('이번 주말 3시 등산', '요일');               // 토요일인지 일요일인지 모름
+blocked('매주 주말 등산', '여러 요일');
+t('주말농장 견학', { kind: 'todo', title: '주말농장 견학', date: null }); // 낱말 속 "주말"은 그대로
+{ // 일요일에 "이번 주말"은 오늘(일요일) 하루, "다음 주말"은 다음 토~일
+  const SUNDAY = new Date(2026, 10, 8, 10, 0);
+  const r = parse('이번 주말 대청소', SUNDAY, cats);
+  assert.deepStrictEqual([r.kind, r.allDay, r.start, r.end, r.title], ['event', true, '2026-11-08', '2026-11-08', '대청소']);
+  assert.strictEqual(parse('할 일: 이번 주말 대청소', SUNDAY, cats).date, '2026-11-08');
+  assert.strictEqual(parse('다음 주말 캠핑', SUNDAY, cats).start, '2026-11-14');
+  const SATURDAY = new Date(2026, 10, 7, 10, 0);
+  assert.deepStrictEqual([parse('이번 주말 대청소', SATURDAY, cats).start, parse('이번 주말 대청소', SATURDAY, cats).end], ['2026-11-07', '2026-11-08']); n++;
+}
+// 주를 지정한 요일 범위는 기간
+t('다음 주 월~수 출장', { kind: 'event', allDay: true, title: '출장', start: '2026-11-09', end: '2026-11-11' });
+t('이번주 목~금 휴가', { start: '2026-11-05', end: '2026-11-06', title: '휴가' });
+blocked('월~금 출근', '여러 요일'); // 주를 안 붙이면 반복인지 기간인지 몰라 그대로 막음
+// 달 마지막 날·연말
+t('말일까지 보고서', { kind: 'todo', date: '2026-11-30', title: '보고서' });
+t('월말 정산', { date: '2026-11-30', title: '정산' });
+t('이번 달 말까지 보고서', { date: '2026-11-30', title: '보고서' });
+t('다음달 말일 카드값', { date: '2026-12-31', title: '카드값' });
+t('연말까지 정리', { date: '2026-12-31', title: '정리' });
+t('연말 정산 서류', { kind: 'todo', title: '연말 정산 서류', date: null, warning: undefined }); // 연말정산(세금)은 날짜가 아님
+// 정오·한글 숫자 시각 (자정은 대개 그날 마감이라 시각으로 바꾸지 않음)
+t('정오 점심', { kind: 'event', start: '2026-11-04T12:00', title: '점심' });
+t('정오부터 3시까지 회의', { start: '2026-11-04T12:00', end: '2026-11-04T15:00', title: '회의' });
+t('12:00 정오', { start: '2026-11-04T12:00', title: '정오' });
+t('오늘 자정까지 신청', { kind: 'todo', date: '2026-11-04', title: '자정까지 신청' });
+t('세 시 회의', { start: '2026-11-04T15:00', title: '회의' });
+t('오후 세시 회의', { start: '2026-11-04T15:00', title: '회의' });
+t('다섯시 반 저녁', { start: '2026-11-04T17:30', title: '저녁' });
+t('아침 일곱 시 기상', { start: '2026-11-04T07:00', title: '기상' });
+t('열두 시 점심', { start: '2026-11-04T12:00', title: '점심' });
+t('한 시간 운동', { kind: 'todo', title: '한 시간 운동' }); // "한 시간"은 시각이 아님
+t('네 시계 수리', { kind: 'todo', title: '네 시계 수리' });
+// "…부터"만 있으면 막지 않고 끝 날짜가 없다고 알림
+unread('내일부터 휴가', '부터', { date: '2026-11-05' });
 console.log(`\n${n} passed`);
