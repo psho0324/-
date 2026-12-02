@@ -1,7 +1,10 @@
 // 빠른 입력: "내일 오후 3시 치과 1시간 #업무" 같은 한 줄을 일정/할 일로 바꿉니다.
-// parse(text, now, categories, { weekStart: 0(일)|1(월) }) → { kind: 'event'|'todo', title, date, allDay, timeType, start, end, categoryId, priority, empty }
-//   event: timeType=point(시각만, start=end) | range(기간) | allDay(종일, start=end=date)
+// parse(text, now, categories, { weekStart: 0(일)|1(월) }) → { kind: 'event'|'todo', title, date, allDay, timeType, start, end,
+//   repeat, repeatInterval, repeatUntil, categoryId, priority, empty, warning? }
+//   event: timeType=point(시각만, start=end) | range(기간) | allDay(종일, start=date, end=마지막 날)
+//          repeat: 'none'|'daily'|'weekly'|'monthly'|'yearly' ("매일 7시", "매주 월요일", "오늘부터 1월 1일까지 매일")
 //   todo : date(마감일, 없으면 null)
+//   warning: 날짜처럼 보이지만 읽지 못해 제목에 남은 말(막지는 않고 미리보기에서 알림)
 (function (root) {
   const pad = (n) => String(n).padStart(2, '0');
   const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -24,7 +27,17 @@
   function parse(input, now = new Date(), cats = [], options = {}) {
     const weekStart = Number(options && options.weekStart) === 1 ? 1 : 0; // 설정의 주 시작일(기본 일요일)
     let rest = ` ${String(input || '').trim()} `;
-    const out = { kind: null, title: '', date: null, allDay: false, timeType: null, start: null, end: null, categoryId: null, priority: 1, empty: false };
+    const out = { kind: null, title: '', date: null, allDay: false, timeType: null, start: null, end: null,
+      repeat: 'none', repeatInterval: 1, repeatUntil: null, categoryId: null, priority: 1, empty: false };
+    // 자주 쓰는 줄임말은 먼저 정식 표현으로 바꿉니다: 담주→다음주, 다담주→다다음주, 담달→다음달, 낼→내일, 금욜→금요일
+    const WORD_END = '(?=\\s|$|에|까지|부터|마다)';
+    rest = rest
+      .replace(new RegExp(`(\\s)다\\s*담\\s*주${WORD_END}`, 'g'), '$1다다음주')
+      .replace(new RegExp(`(\\s)담\\s*주${WORD_END}`, 'g'), '$1다음주')
+      .replace(new RegExp(`(\\s)담\\s*달${WORD_END}`, 'g'), '$1다음달')
+      .replace(new RegExp(`(\\s)낼\\s*모레${WORD_END}`, 'g'), '$1모레')
+      .replace(new RegExp(`(\\s)낼${WORD_END}`, 'g'), '$1내일')
+      .replace(/([일월화수목금토])욜(?=\s|$|에|까지|부터|마다|날)/g, '$1요일');
     const take = (re) => { const m = rest.match(re); if (m) rest = rest.replace(m[0], ' '); return m; };
     let force = null;
     const invalid = (message) => {
@@ -52,6 +65,43 @@
     // 종일
     if (take(/(^|\s)종일(?=\s|$|에)/)) out.allDay = true;
 
+    // ---- 반복: 매일 / 매주(요일) / 격주 / N일·주·개월·년마다 / 매달(N일) / 매년
+    // 일정 하나는 시작 요일 하나로만 반복되므로 평일·주말·여러 요일 반복은 조용히 바꾸지 않고 막습니다.
+    if (/(^|\s)(?:평일|주중)(?=\s|$|에|마다|만)|(^|\s)주말\s*마다|(^|\s)매\s*주\s*말|(^|\s)(?:매\s*주|격\s*주)\s*[일월화수목금토](?:\s*[,·/]?\s*[일월화수목금토])+(?:\s*요일)?(?=\s|$|마다)/.test(rest)) {
+      invalid('평일·주말처럼 여러 요일을 반복하는 일정은 아직 빠른 추가로 만들 수 없어요. “매주 월요일 …”처럼 요일마다 따로 추가해 주세요.');
+    }
+    const W = '([일월화수목금토])\\s*요일';
+    const R_END = '(?=\\s|$|에)';
+    const repeatRules = [
+      [new RegExp(`(^|\\s)(\\d+)\\s*(일|주|개월|달|년|해)\\s*마다(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: x[3], n: +x[2], dow: x[4] })],
+      [new RegExp(`(^|\\s)격\\s*주(?:로)?(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '주', n: 2, dow: x[2] })],
+      [new RegExp(`(^|\\s)매\\s*주(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '주', n: 1, dow: x[2] })],
+      [new RegExp(`(^|\\s)${W}\\s*마다${R_END}`), (x) => ({ unit: '주', n: 1, dow: x[2] })],
+      [new RegExp(`(^|\\s)매\\s*(?:달|월)(?:\\s*(\\d{1,2})\\s*일)?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '달', n: 1, day: x[2] })],
+      [new RegExp(`(^|\\s)매\\s*(?:년|해)(?:\\s*마다)?${R_END}`), () => ({ unit: '년', n: 1 })],
+      [new RegExp(`(^|\\s)매\\s*일(?:\\s*마다)?${R_END}`), () => ({ unit: '일', n: 1 })],
+    ];
+    const repeats = [];
+    for (const [re, read] of repeatRules) {
+      for (let r = rest.match(re); r; r = rest.match(re)) {
+        repeats.push(read(r));
+        rest = rest.slice(0, r.index) + ' ' + rest.slice(r.index + r[0].length);
+      }
+    }
+    let repeatDow = null;
+    let repeatDay = null;
+    if (repeats.length > 1) invalid('반복은 하나만 입력해 주세요. 예: “매주 월요일 9시 회의”.');
+    else if (repeats.length) {
+      const r = repeats[0];
+      out.repeat = { 일: 'daily', 주: 'weekly', 개월: 'monthly', 달: 'monthly', 년: 'yearly', 해: 'yearly' }[r.unit];
+      out.repeatInterval = r.n;
+      if (!Number.isSafeInteger(r.n) || r.n < 1 || r.n > 99) invalid('반복 간격은 1~99 사이로 입력해 주세요.');
+      if (r.dow) repeatDow = DOW.indexOf(r.dow);
+      if (r.dow && out.repeat !== 'weekly') invalid('요일은 매주·격주 반복에만 쓸 수 있어요.');
+      if (r.day != null) repeatDay = +r.day;
+    }
+    if (out.repeat !== 'none' && force === 'todo') invalid('반복은 일정으로만 만들 수 있어요. “할 일:”을 빼고 일정으로 추가해 주세요.');
+
     // ---- 시각: 두 시각은 명시적인 연결 기호가 있을 때만 범위입니다.
     // 콜론 표기는 24시간제, 말머리 없는 한국어 시각은 기존 오전/오후 추정을 유지합니다.
     const times = [];
@@ -64,8 +114,12 @@
         return all;
       }
       times.push({ mer, h: hour, min: minute, colon: colon != null, from: offset, to: offset + all.length });
-      return ' ';
+      return ' \u0001 ';
     });
+    // 시각에 붙은 "부터/까지"(9시부터 10시까지)는 시각과 함께 지웁니다. 남겨 두면 날짜 기간으로 잘못 읽힙니다.
+    rest = rest
+      .replace(/\u0001\s*(?:부터\s*)?(?:~|～|-|–|—)?\s*\u0001(?:\s*까지)?/g, ' ')
+      .replace(/\u0001(?:\s*(?:부터|까지)(?=\s|$))?/g, ' ');
     if (/\d{1,}:\d+|\d{3,}\s*시(?!간)|\d+\.\d+\s*시(?!간)/.test(rest)) invalid();
     if (times.length > 2) invalid('시작과 종료 시각을 하나씩 입력해 주세요. 여러 일정은 따로 추가해 주세요.');
     let startMin = null;
@@ -112,46 +166,98 @@
     if (force === 'todo' && (times.length || dur != null)) invalid('할 일에는 마감 날짜를 넣을 수 있어요. 시각이나 소요시간을 쓰려면 일정으로 추가해 주세요.');
     if (dur != null && startMin == null) invalid('소요시간을 쓰려면 시작 시각도 입력해 주세요. 예: “9시 수업 2시간”.');
 
-    // ---- 날짜
+    // ---- 날짜: 날짜는 두 개까지("오늘부터 1월 1일까지"). 둘째 날짜는 첫 날짜에 "부터/까지"가 붙었을 때만 읽습니다.
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    let date = null;
-    const setYMD = (y, mo, d) => { if (!validDate(y, mo, d)) invalid(); else date = new Date(y, mo - 1, d); };
-    const nextMD = (mo, d) => { // 연도가 없으면 오늘 이후로 가장 가까운 날
-      if (mo < 1 || mo > 12 || d < 1 || d > 31) { invalid(); return; }
-      for (let year = today.getFullYear(); year <= today.getFullYear() + 8; year++) {
+    const SUF = '(?=\\s|$|에|까지|부터)';
+    const ymd = (y, mo, d) => (validDate(y, mo, d) ? new Date(y, mo - 1, d) : null);
+    const nextMD = (mo, d, floor) => { // 연도가 없으면 floor 이후로 가장 가까운 날
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      for (let year = floor.getFullYear(); year <= floor.getFullYear() + 8; year++) {
         if (!validDate(year, mo, d)) continue;
         const candidate = new Date(year, mo - 1, d);
-        if (candidate >= today) { date = candidate; return; }
+        if (candidate >= floor) return candidate;
       }
-      invalid();
+      return null;
     };
-    if ((m = take(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/))) setYMD(+m[1], +m[2], +m[3]);
-    else if ((m = take(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) nextMD(+m[1], +m[2]);
-    else if ((m = take(/(^|\s)(오늘|내일|모레|글피|어제|그저께)(?=\s|$|에)/))) date = addDays(today, { 오늘: 0, 내일: 1, 모레: 2, 글피: 3, 어제: -1, 그저께: -2 }[m[2]]);
-    else if ((m = take(/(\d+)\s*일\s*(뒤|후)/))) date = addDays(today, +m[1]);
-    else if ((m = take(/(\d+)\s*주\s*(뒤|후)/))) date = addDays(today, +m[1] * 7);
-    else if ((m = take(/(이번|다음|다다음)\s*주\s*([일월화수목금토])\s*요일?/))) {
-      // 주의 첫날(설정의 주 시작일)부터 셉니다. 월요일 시작이면 "이번주 일요일"은 다가오는 일요일입니다.
-      const base = addDays(today, -((today.getDay() - weekStart + 7) % 7) + { 이번: 0, 다음: 7, 다다음: 14 }[m[1]]);
-      date = addDays(base, (DOW.indexOf(m[2]) - weekStart + 7) % 7);
-    } else if ((m = take(/(이번|다음)\s*달\s*(\d{1,2})\s*일/))) {
-      const mo = today.getMonth() + (m[1] === '다음' ? 1 : 0);
-      const targetMonth = new Date(today.getFullYear(), mo, 1);
-      setYMD(targetMonth.getFullYear(), targetMonth.getMonth() + 1, +m[2]);
-    } else if ((m = take(/(^|\s)(다음\s*주)(?=\s|$)/))) date = addDays(today, 7);
-    else if ((m = take(/([일월화수목금토])\s*요일/))) {
-      const diff = (DOW.indexOf(m[1]) - today.getDay() + 7) % 7;
-      date = addDays(today, diff);
-    } else if ((m = take(/(^|\s)(\d{1,2})[/.](\d{1,2})(?!\s*[시분\d:])(?=\s|$)/))) nextMD(+m[2], +m[3]);
-    else if ((m = take(/(^|\s)(\d{1,2})\s*일(?=\s|$|에)/))) {
-      const day = +m[2];
-      if (day < 1 || day > 31) invalid();
-      else for (let offset = 0; offset <= 12; offset++) {
-        const month = new Date(today.getFullYear(), today.getMonth() + offset, 1);
+    const nextDay = (day, floor) => { // 달이 없으면 floor 이후로 가장 가까운 그 날짜
+      if (day < 1 || day > 31) return null;
+      for (let offset = 0; offset <= 12; offset++) {
+        const month = new Date(floor.getFullYear(), floor.getMonth() + offset, 1);
         if (!validDate(month.getFullYear(), month.getMonth() + 1, day)) continue;
         const candidate = new Date(month.getFullYear(), month.getMonth(), day);
-        if (candidate >= today) { date = candidate; break; }
+        if (candidate >= floor) return candidate;
       }
+      return null;
+    };
+    const nextDow = (dow, floor) => addDays(floor, (dow - floor.getDay() + 7) % 7);
+    // 날짜 표현 하나를 지우고 { mark: 뒤에 붙은 '부터'|'까지'|null, at(floor) } 를 돌려줍니다.
+    const grab = (re) => {
+      const g = rest.match(re);
+      if (!g) return null;
+      const after = rest.slice(g.index + g[0].length).match(/^\s*(부터|까지)/);
+      g.mark = after ? after[1] : null;
+      rest = rest.slice(0, g.index) + ' ' + rest.slice(g.index + g[0].length);
+      return g;
+    };
+    const fixed = (g, d) => ({ mark: g.mark, at: () => d });
+    const readDate = () => {
+      let g;
+      if ((g = grab(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/))) return fixed(g, ymd(+g[1], +g[2], +g[3]));
+      if ((g = grab(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) { const mo = +g[1], d = +g[2]; return { mark: g.mark, at: (floor) => nextMD(mo, d, floor) }; }
+      if ((g = grab(new RegExp(`(^|\\s)(오늘|내일|모레|글피|어제|그저께)${SUF}`)))) return fixed(g, addDays(today, { 오늘: 0, 내일: 1, 모레: 2, 글피: 3, 어제: -1, 그저께: -2 }[g[2]]));
+      if ((g = grab(/(\d+)\s*일\s*(뒤|후)/))) return fixed(g, addDays(today, +g[1]));
+      if ((g = grab(/(\d+)\s*주\s*(뒤|후)/))) return fixed(g, addDays(today, +g[1] * 7));
+      if ((g = grab(/(이번|다음|다다음)\s*주\s*([일월화수목금토])\s*요일?/))) {
+        // 주의 첫날(설정의 주 시작일)부터 셉니다. 월요일 시작이면 "이번주 일요일"은 다가오는 일요일입니다.
+        const base = addDays(today, -((today.getDay() - weekStart + 7) % 7) + { 이번: 0, 다음: 7, 다다음: 14 }[g[1]]);
+        return fixed(g, addDays(base, (DOW.indexOf(g[2]) - weekStart + 7) % 7));
+      }
+      if ((g = grab(/(이번|다음)\s*달\s*(\d{1,2})\s*일/))) {
+        const target = new Date(today.getFullYear(), today.getMonth() + (g[1] === '다음' ? 1 : 0), 1);
+        return fixed(g, ymd(target.getFullYear(), target.getMonth() + 1, +g[2]));
+      }
+      if ((g = grab(new RegExp(`(^|\\s)(다다음|다음)\\s*주${SUF}`)))) return fixed(g, addDays(today, g[2] === '다음' ? 7 : 14));
+      if ((g = grab(/([일월화수목금토])\s*요일/))) { const dow = DOW.indexOf(g[1]); return { mark: g.mark, at: (floor) => nextDow(dow, floor) }; }
+      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})[/.](\\d{1,2})(?!\\s*[시분\\d:])${SUF}`)))) { const mo = +g[2], d = +g[3]; return { mark: g.mark, at: (floor) => nextMD(mo, d, floor) }; }
+      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})\\s*일${SUF}`)))) { const day = +g[2]; return { mark: g.mark, at: (floor) => nextDay(day, floor) }; }
+      return null;
+    };
+    let date = null;
+    let until = null;    // 반복 종료일
+    let rangeEnd = null; // 반복 없는 여러 날 일정의 마지막 날
+    const first = readDate();
+    const second = first && first.mark ? readDate() : null;
+    if (second) {
+      const [from, to] = first.mark === '까지' || second.mark === '부터' ? [second, first] : [first, second];
+      if (from.mark === '까지' || to.mark === '부터') invalid('기간은 “오늘부터 1월 1일까지”처럼 “부터”와 “까지”를 붙여 입력해 주세요.');
+      date = from.at(today);
+      const last = date && to.at(date);
+      if (!date || !last) invalid();
+      else if (last < date) invalid('끝 날짜가 시작 날짜보다 빨라요. 날짜를 확인해 주세요.');
+      else if (out.repeat !== 'none') until = last;
+      else rangeEnd = last;
+    } else if (first) {
+      const d = first.at(today);
+      if (!d) invalid();
+      else if (out.repeat !== 'none' && first.mark === '까지') {
+        if (d < today) invalid('끝 날짜가 시작 날짜보다 빨라요. 날짜를 확인해 주세요.');
+        else until = d; // "1월 1일까지 매일" → 오늘부터 1월 1일까지
+      } else date = d;
+    }
+    // 반복의 첫 회차: "매주 금요일"은 시작일 이후 첫 금요일, "매달 15일"은 시작일 이후 첫 15일
+    if (out.repeat !== 'none' && !out.invalid) {
+      let base = date || today;
+      if (repeatDow != null) base = nextDow(repeatDow, base);
+      if (repeatDay != null) base = nextDay(repeatDay, base);
+      if (!base) invalid();
+      else {
+        date = base;
+        if (until && until < date) invalid('반복 기간 안에 해당 날짜가 없어요. 시작이나 끝 날짜를 확인해 주세요.');
+      }
+    }
+    const hasTime = startMin != null;
+    if (rangeEnd && hasTime && force !== 'todo') {
+      invalid('기간 안에 매일 하는 일정이면 “매일”을 넣어 주세요. 예: “오늘부터 1월 1일까지 매일 7시 기상”.');
     }
 
     // ---- 제목 정리: 남은 조사·연결 기호 제거
@@ -165,8 +271,10 @@
 
     if ((date && !Number.isFinite(date.getTime())) || (dur != null && !Number.isFinite(dur))) invalid();
     if (out.invalid) { out.title = String(input || '').trim(); return out; }
-    const hasTime = startMin != null;
-    out.kind = force || (out.allDay || hasTime ? 'event' : 'todo');
+    // 날짜처럼 보이지만 읽지 못한 말이 제목에 남았으면 막지는 않고 미리보기에서 알립니다.
+    const unread = title.match(/(^|\s)((?:이번|다음|다다음|저번|지난)\s*주(?:말)?|주말|[일월화수목금토]요일|매일|매주|매달|매월|매년|격주|오늘|내일|모레|글피|어제|[월화수목금토일]{3,}|화목|월수|월금|수금|토일|월화|목금|금토|화수)(?=\s|$|에|까지|부터|마다)/);
+    if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
+    out.kind = force || (out.allDay || hasTime || out.repeat !== 'none' || rangeEnd ? 'event' : 'todo');
     if (out.kind === 'event') {
       let d = date || today;
       // 자정을 넘긴 새벽(5시 전)에 날짜 없이(또는 "오늘") "밤 12시·1~4시"를 쓰면, 그 시각이 아직 지나지 않았을 때는
@@ -179,7 +287,8 @@
       if (out.allDay || !hasTime) {
         out.allDay = true;
         out.timeType = 'allDay';
-        out.start = out.end = out.date;
+        out.start = out.date;
+        out.end = rangeEnd ? key(rangeEnd) : out.date;
       } else {
         const len = endMin != null ? endMin - startMin : dur != null ? dur : 0;
         out.timeType = len === 0 ? 'point' : 'range';
@@ -191,8 +300,11 @@
         out.start = f(s);
         out.end = f(e);
       }
+      if (until) out.repeatUntil = key(until);
     } else {
-      out.date = date ? key(date) : null;
+      // 할 일은 마감일 하나: 기간이면 끝 날짜가 마감일입니다.
+      const due = rangeEnd || date;
+      out.date = due ? key(due) : null;
     }
     return out;
   }

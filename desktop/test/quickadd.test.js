@@ -117,4 +117,81 @@ tn('밤 1시 영화', new Date(2026, 10, 5, 3, 0), '2026-11-06T01:00'); // 이�
 tn('내일 밤 1시 영화', AFTER_MIDNIGHT, '2026-11-07T01:00');        // 날짜를 직접 쓰면 그 날 밤 그대로
 tn('밤 1시 영화', new Date(2026, 10, 4, 23, 0), '2026-11-05T01:00'); // 저녁에 쓰면 그대로 다음 날 새벽
 tn('밤 1시 영화', new Date(2026, 10, 5, 6, 0), '2026-11-06T01:00');  // 새벽 5시 이후는 오늘 밤
+
+// ---- 줄임말: 담주·다담주·X욜·담달·낼, 그리고 "까지/부터"가 붙은 날짜 (기준일 2026-11-04 수)
+t('담주 금욜까지 보고서', { kind: 'todo', date: '2026-11-13', title: '보고서' });
+t('담주 금요일까지 보고서', { kind: 'todo', date: '2026-11-13', title: '보고서' }); // 이번 주 금요일(11/6)이 아님
+t('다음주 금욜 보고서', { date: '2026-11-13', title: '보고서' });
+t('담주 금욜 3시 회의', { kind: 'event', start: '2026-11-13T15:00', title: '회의' });
+t('금욜 보고서', { date: '2026-11-06', title: '보고서' });
+t('이번주 토욜 대청소', { date: '2026-11-07', title: '대청소' });
+t('월욜 9시 회의', { start: '2026-11-09T09:00', title: '회의' });
+t('다다음주 보고서', { date: '2026-11-18', title: '보고서' });
+t('다담주 화욜 면접', { date: '2026-11-17', title: '면접' });
+t('담주까지 보고서', { date: '2026-11-11', title: '보고서' });
+t('다음주까지 보고서', { date: '2026-11-11', title: '보고서' });
+t('내일까지 보고서', { date: '2026-11-05', title: '보고서' });
+t('낼 3시 치과', { start: '2026-11-05T15:00', title: '치과' });
+t('담달 5일 회식', { kind: 'todo', date: '2026-12-05', title: '회식' });
+t('11/20까지 신청', { date: '2026-11-20', title: '신청' });
+t('20일까지 신청', { date: '2026-11-20', title: '신청' });
+
+// ---- 반복: 매일·매주(요일)·격주·N일/주마다·매달·매년, "A부터 B까지"는 반복 종료일
+t('내일 오후 3시 치과', { repeat: 'none', repeatInterval: 1, repeatUntil: null });
+t('오늘부터 1월1일까지 매일 7시에 기상', { kind: 'event', title: '기상', start: '2026-11-04T07:00', timeType: 'point', repeat: 'daily', repeatInterval: 1, repeatUntil: '2027-01-01' });
+t('1월1일까지 매일 7시 기상', { title: '기상', start: '2026-11-04T07:00', repeat: 'daily', repeatUntil: '2027-01-01' });
+t('매일 7시 기상', { title: '기상', start: '2026-11-04T07:00', repeat: 'daily', repeatUntil: null });
+t('내일부터 매일 7시 기상', { start: '2026-11-05T07:00', repeat: 'daily' });
+t('매주 월요일 9시 회의', { title: '회의', start: '2026-11-09T09:00', repeat: 'weekly', repeatInterval: 1 });
+t('매주 금욜 6시 운동', { title: '운동', start: '2026-11-06T18:00', repeat: 'weekly' });
+t('격주 토요일 10시 등산', { title: '등산', start: '2026-11-07T10:00', repeat: 'weekly', repeatInterval: 2 });
+t('금요일마다 3시 스터디', { title: '스터디', start: '2026-11-06T15:00', repeat: 'weekly' });
+t('2주마다 월요일 10시 상담', { title: '상담', start: '2026-11-09T10:00', repeat: 'weekly', repeatInterval: 2 });
+t('3일마다 9시 물주기', { title: '물주기', start: '2026-11-04T09:00', repeat: 'daily', repeatInterval: 3 });
+t('매달 15일 월세', { kind: 'event', allDay: true, title: '월세', start: '2026-11-15', repeat: 'monthly' });
+t('매월 1일 9시 정산', { start: '2026-12-01T09:00', repeat: 'monthly' });
+t('매년 3월 5일 생일', { kind: 'event', allDay: true, title: '생일', start: '2027-03-05', repeat: 'yearly' });
+t('매주 회의 #업무', { kind: 'event', allDay: true, title: '회의', start: '2026-11-04', repeat: 'weekly', categoryId: 'c1' });
+t('다음주 월요일부터 매주 10시 회의', { title: '회의', start: '2026-11-09T10:00', repeat: 'weekly' });
+t('오늘부터 12월 31일까지 매주 금요일 6시 운동', { start: '2026-11-06T18:00', repeat: 'weekly', repeatUntil: '2026-12-31' });
+t('1월 1일부터 12월 1일까지 매일 기상', { allDay: true, start: '2027-01-01', repeat: 'daily', repeatUntil: '2027-12-01' });
+
+// ---- 반복 없는 기간: 종일 여러 날 일정 (할 일로 지정하면 끝 날짜가 마감일)
+t('12월 24일부터 26일까지 휴가', { kind: 'event', allDay: true, title: '휴가', start: '2026-12-24', end: '2026-12-26', repeat: 'none' });
+t('내일부터 금요일까지 출장', { kind: 'event', allDay: true, title: '출장', start: '2026-11-05', end: '2026-11-06' });
+t('할 일: 내일부터 금요일까지 보고서', { kind: 'todo', title: '보고서', date: '2026-11-06' });
+
+// ---- 만들 수 없는 입력은 조용히 바꾸지 않고 막습니다(원문 보존, 이유 안내)
+const blocked = (input, says) => {
+  const r = parse(input, NOW, cats);
+  assert.strictEqual(r.invalid, true, `"${input}"은 막아야 함`);
+  assert.strictEqual(r.title, input, '막은 입력 원문은 보존');
+  assert.ok((r.error || '').includes(says), `"${input}" 안내: ${r.error} (기대 포함: ${says})`);
+  n++; console.log('PASS (막음) ' + input);
+};
+blocked('12월 2일부터 1월 1일까지 7시 기상', '매일');       // 기간+시각인데 반복이 없으면 무엇을 원하는지 물음
+blocked('평일 7시 기상', '여러 요일');
+blocked('주말마다 등산', '여러 요일');
+blocked('매주 월수금 7시 운동', '여러 요일');
+blocked('할 일: 매일 운동', '일정');
+blocked('오늘부터 어제까지 매일 기상', '끝 날짜');
+blocked('매일 매주 회의', '반복은 하나');
+blocked('오늘부터 내일까지 매주 금요일 회의', '기간 안');
+blocked('0일마다 회의', '반복 간격');
+
+// ---- 날짜처럼 보이지만 읽지 못한 말은 막지 않고 미리보기에서 알려 줍니다
+const unread = (input, word, exp) => {
+  const r = parse(input, NOW, cats);
+  assert.ok(!r.invalid, input);
+  assert.ok((r.warning || '').includes(word), `"${input}" 경고: ${r.warning} (기대 포함: ${word})`);
+  for (const [k, v] of Object.entries(exp)) assert.strictEqual(r[k], v, `"${input}" → ${k}: ${r[k]} (기대 ${v})`);
+  n++; console.log('PASS (경고) ' + input);
+};
+unread('주말 장보기', '주말', { kind: 'todo', title: '주말 장보기', date: null });
+unread('월요일 화요일 회의', '화요일', { date: '2026-11-09', title: '화요일 회의' });
+unread('월수금 7시 운동', '월수금', { kind: 'event', repeat: 'none' });
+t('금요일 2시부터 4시까지 1일 1커밋 회의', { title: '1일 1커밋 회의', start: '2026-11-06T14:00', end: '2026-11-06T16:00' }); // 시각의 "부터"는 날짜 기간이 아님
+t('매일 오후 2시부터 4시까지 스터디', { title: '스터디', start: '2026-11-04T14:00', end: '2026-11-04T16:00', repeat: 'daily' });
+t('매일경제 구독', { kind: 'todo', title: '매일경제 구독', repeat: 'none' });
+assert.strictEqual(parse('내일 장보기', NOW, cats).warning, undefined, '다 읽었으면 경고 없음'); n++;
 console.log(`\n${n} passed`);

@@ -120,6 +120,33 @@ async function scenario(name, fixture, run, native = false) {
     await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).events || []).length === 1);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0].start), '2026-11-08');
   });
+  await scenario('Quick add saves repeats with an end date and reads 담주·금욜', blank(), async page => {
+    await page.clock.setFixedTime(new Date('2026-12-02T15:00:00+09:00')); // 수요일
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('오늘부터 1월1일까지 매일 7시에 Synthetic wake');
+    const preview = await page.locator('#quickPreview').textContent();
+    assert(preview.includes('매일 반복') && preview.includes('1/1'), 'Repeat missing from preview: ' + preview);
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).events || []).length === 1);
+    const ev = (await saved()).events[0];
+    assert.deepEqual([ev.title, ev.start, ev.repeat, ev.repeatInterval, ev.repeatUntil], ['Synthetic wake', '2026-12-02T07:00', 'daily', 1, '2027-01-01']);
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('담주 금욜까지 Synthetic report');
+    assert((await page.locator('#quickPreview').textContent()).includes('12/11'), 'Next-week Friday not read');
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).todos || []).some(t => t.title === 'Synthetic report'));
+    assert.equal((await saved()).todos.find(t => t.title === 'Synthetic report').due, '2026-12-11');
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('매일 Synthetic habit');
+    await page.locator('[data-qkind="todo"]').click();
+    assert(await page.locator('#quickOk').isDisabled(), 'A repeat was allowed as a task');
+    assert((await page.locator('#quickPreview').textContent()).includes('반복은 일정으로만'));
+    await page.locator('[data-qkind="auto"]').click();
+    await page.locator('#quickInput').fill('주말 Synthetic groceries');
+    assert(!(await page.locator('#quickOk').isDisabled()), 'An unread word must warn, not block');
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “주말”. 날짜를 확인해 주세요.');
+  });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
     goalRecords:[], goalDays:[],

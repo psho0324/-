@@ -1667,8 +1667,22 @@
       const d = r.date || fmtDate(new Date());
       return { ...r, kind: 'event', date: d, allDay: true, timeType: 'allDay', start: d, end: d };
     }
+    if (r.repeat && r.repeat !== 'none') return { ...r, invalid: true, error: '반복은 일정으로만 만들 수 있어요. 할 일로 바꾸려면 “매일·매주” 같은 반복을 지워 주세요.' };
     if (r.start && !r.allDay) return { ...r, invalid: true, error: '시간을 지정한 내용은 일정으로 저장해 주세요. 할 일로 바꾸려면 시각을 지워 주세요.' };
-    return { ...r, kind: 'todo', allDay: false, start: null, end: null }; // 날짜는 마감일로 유지
+    // 날짜는 마감일로 유지하고, 여러 날 일정이면 마지막 날이 마감일입니다.
+    return { ...r, kind: 'todo', date: r.allDay && r.end ? r.end : r.date, allDay: false, start: null, end: null };
+  }
+
+  // "매일 반복", "2주마다 금요일 반복 · 1/1(금)까지" 같은 반복 설명
+  function quickRepeatText(r, dateText) {
+    if (!r.repeat || r.repeat === 'none') return '';
+    const n = r.repeatInterval > 1 ? r.repeatInterval : 1;
+    const s = parseLocal(r.date);
+    const what = r.repeat === 'daily' ? (n > 1 ? `${n}일마다` : '매일')
+      : r.repeat === 'weekly' ? `${n > 1 ? n + '주마다' : '매주'} ${DOW[s.getDay()]}요일`
+      : r.repeat === 'monthly' ? `${n > 1 ? n + '개월마다' : '매달'} ${s.getDate()}일`
+      : `${n > 1 ? n + '년마다' : '매년'} ${s.getMonth() + 1}월 ${s.getDate()}일`;
+    return `${what} 반복${r.repeatUntil ? ` · ${dateText(r.repeatUntil)}까지` : ''}`;
   }
 
   function describeQuick(r) {
@@ -1681,9 +1695,11 @@
     const cat = r.categoryId ? catById(r.categoryId) : null;
     const parts = [];
     if (r.kind === 'event') {
-      if (r.allDay) parts.push(`${dateText(r.date)} 종일`);
+      if (r.allDay) parts.push(`${dateText(r.date)}${r.end && r.end !== r.date ? '–' + dateText(r.end) : ''} 종일`);
       else if (r.timeType === 'point') parts.push(`${dateText(r.date)} ${r.start.slice(11)} · 종료 없음`);
       else parts.push(`${dateText(r.date)} ${r.start.slice(11)}–${r.end.slice(0,10) !== r.start.slice(0,10) ? dateText(r.end.slice(0,10)) + ' ' : ''}${r.end.slice(11)}`);
+      const repeatText = quickRepeatText(r, dateText);
+      if (repeatText) parts.push(repeatText);
     } else {
       parts.push(r.date ? `${dateText(r.date)}까지` : '마감일 없음');
     }
@@ -1702,6 +1718,7 @@
     if (r.empty) { box.append(h('span', { class: 'muted', text: '내용을 입력하면 어떻게 만들어질지 여기에 보여 드려요.' })); return; }
     const d = describeQuick(r);
     box.append(h('span', { class: 'qk ' + r.kind, text: d.kindLabel }), h('b', { text: r.title }), h('span', { class: 'muted', text: d.text }));
+    if (r.warning) box.append(h('span', { class: 'qk-warning', text: r.warning }));
   }
 
   function openQuickDialog() {
@@ -1722,7 +1739,8 @@
       const cat = r.categoryId ? catById(r.categoryId) : null;
       data.events.push({
         id: uid(), title: r.title, memo: '', color: cat ? cat.color : COLORS[0], categoryId: r.categoryId || null,
-        allDay: r.allDay, timeType: r.timeType, start: r.start, end: r.end, repeat: 'none', repeatInterval: 1, repeatUntil: null,
+        allDay: r.allDay, timeType: r.timeType, start: r.start, end: r.end,
+        repeat: r.repeat || 'none', repeatInterval: r.repeatInterval > 1 ? r.repeatInterval : 1, repeatUntil: r.repeatUntil || null,
         exceptions: [], doneOn: {}, reminder: null,
       });
     } else {
