@@ -92,7 +92,7 @@ async function scenario(name, fixture, run, native = false) {
     assert(await page.locator('.chip.done', {hasText:'Completed synthetic event'}).count());
   });
   await scenario('Turning repeat off after deleting the first occurrence keeps the event in calendar and search', {
-    // 지난 비반복 일정은 '밀린 일'로 달력에서 빠지므로 실행 날짜와 무관하도록 추적 시작일을 미래로 둡니다.
+    // 지난 비반복 일정은 달력에 흐리게(밀린 일) 표시되므로 실행 날짜와 무관하도록 추적 시작일을 미래로 둡니다.
     ...blank(), settings:{taskTrackingSince:'2099-01-01'},
     events:[{id:'w1',title:'Synthetic weekly event',start:'2026-11-11T10:00',end:'2026-11-11T11:00',repeat:'weekly',repeatInterval:1,exceptions:[]}],
   }, async page => {
@@ -112,6 +112,47 @@ async function scenario(name, fixture, run, native = false) {
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].repeat === 'none');
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0].exceptions), [], 'Stale exceptions saved');
   });
+  await scenario('Moving a weekly series to another weekday keeps its deleted and completed occurrences', {
+    ...blank(), settings:{taskTrackingSince:'2099-01-01'},
+    events:[{id:'w2',title:'Synthetic moved series',start:'2026-11-02T10:00',end:'2026-11-02T11:00',repeat:'weekly',repeatInterval:1,
+      exceptions:['2026-11-16'],doneOn:{'2026-11-09':1794355200000}}],
+  }, async page => {
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    await page.locator('.chip', {hasText:'Synthetic moved series'}).first().click();
+    await page.locator('#ev-start-date').fill('2026-11-03'); await page.locator('#ev-start-date').dispatchEvent('change');
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].start.startsWith('2026-11-03'));
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0]);
+    assert.deepEqual(saved.exceptions, ['2026-11-17']);
+    assert.deepEqual(Object.keys(saved.doneOn), ['2026-11-10']);
+    assert.equal(await page.locator('.cell[data-date="2026-11-17"] .chip', {hasText:'Synthetic moved series'}).count(), 0, 'Deleted occurrence came back');
+    assert.equal(await page.locator('.cell[data-date="2026-11-10"] .chip.done', {hasText:'Synthetic moved series'}).count(), 1, 'Completion lost');
+  });
+  {
+    // 실행 날짜 기준 이틀 전, 체크하지 않은 일정(지난 일정)
+    const d = new Date(); d.setDate(d.getDate() - 2);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    await scenario('An unchecked past event stays dimmed on the calendar and in the home backlog', {
+      ...blank(), events:[{id:'p1',title:'Synthetic missed event',start:key + 'T10:00',end:key + 'T11:00',repeat:'none'},
+        {id:'p2',title:'Synthetic checked event',start:key + 'T12:00',end:key + 'T13:00',repeat:'none',doneOn:{[key]:1794355200000}}],
+    }, async page => {
+      assert(await page.locator('#homeBody .late', {hasText:'Synthetic missed event'}).count(), 'Missing from the home backlog');
+      await page.locator('[data-nav="calendar"]').click();
+      await page.locator('#dp-year').selectOption(String(d.getFullYear())); await page.locator('#dp-month').selectOption(String(d.getMonth()));
+      const missed = page.locator(`.cell[data-date="${key}"] .chip`, {hasText:'Synthetic missed event'});
+      assert.equal(await missed.count(), 1, 'Past event hidden from the month view');
+      assert.match(await missed.getAttribute('class'), /\bpast\b/);
+      assert(Number(await missed.evaluate(el => getComputedStyle(el).opacity)) < 0.7, 'Past event is not dimmed');
+      const checked = page.locator(`.cell[data-date="${key}"] .chip`, {hasText:'Synthetic checked event'});
+      assert.doesNotMatch(await checked.getAttribute('class'), /\bpast\b/);
+      await page.locator('[data-view="day"]').click();
+      await page.locator('#dp-year').selectOption(String(d.getFullYear())); await page.locator('#dp-month').selectOption(String(d.getMonth()));
+      await page.locator('#dp-day').selectOption(String(d.getDate()));
+      assert.equal(await page.locator('.tg-event.past', {hasText:'Synthetic missed event'}).count(), 1, 'Past event hidden from the day view');
+      assert.equal(await page.locator('.tg-event.past', {hasText:'Synthetic checked event'}).count(), 0);
+    });
+  }
   await scenario('Quick add uses the Monday week start for "this week Sunday"', {...blank(), settings:{taskTrackingSince:'2099-01-01', weekStart:1}}, async page => {
     await page.clock.setFixedTime(new Date('2026-11-04T14:00:00+09:00')); // 수요일(일요일에는 두 설정의 답이 같음)
     await page.locator('#quickOpen').click();
@@ -225,6 +266,22 @@ async function scenario(name, fixture, run, native = false) {
     assert.match(await page.locator('#toast').textContent(), /다른 PC[\s\S]*백업/);
     await page.locator('#toast .toast-btn').click();
     assert(await page.locator('#page-settings').isVisible(), 'Backup action did not open settings');
+  }, true);
+  await scenario('Settings creates a problem report file through the native app', blank(), async page => {
+    await page.evaluate(() => {
+      window.__reports = 0;
+      window.plannerDiagnostics = { saveReport: async () => { window.__reports++; return { saved: true, name: '내플래너-문제보고-20261104-1000.txt' }; }, reportError() {} };
+    });
+    await page.locator('[data-nav="settings"]').click();
+    const button = page.locator('#set-report');
+    assert(await button.isVisible(), 'Problem report button is not shown');
+    assert.match(await page.locator('#set-reportRow').textContent(), /제목·메모[\s\S]*이메일[\s\S]*토큰[\s\S]*사용자 이름/);
+    await button.click();
+    await page.waitForFunction(() => document.querySelector('#set-reportMsg').textContent.includes('문제보고'));
+    assert.equal(await page.evaluate(() => window.__reports), 1);
+    await page.evaluate(() => { window.plannerDiagnostics.saveReport = async () => { throw new Error('Synthetic failure'); }; });
+    await button.click();
+    await page.waitForFunction(() => document.querySelector('#set-reportMsg').classList.contains('err'));
   }, true);
   await scenario('Rejected native backup/folder/restore calls show recoverable feedback', blank(), async page => {
     await page.locator('[data-nav="settings"]').click();

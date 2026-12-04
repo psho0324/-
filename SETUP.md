@@ -62,7 +62,7 @@ Supabase **Authentication → URL Configuration**의 Site URL과 Redirect URLs�
 
 ## GitHub Pages 자동 배포로 전환
 
-모든 배포는 사용자가 확인하고 승인한 뒤에만 진행한다. 아래 Pages 설정 변경·수동 배포 실행과 홈페이지 다운로드 버전 변경도 결과·변경 내용을 보고하고 사용자가 “배포해”라고 명시한 뒤에만 진행합니다. main 병합·앱 버전 올리기·태그 푸시·Release 공개에도 같은 규칙을 적용합니다. 검사 통과는 승인을 대신하지 않습니다. 현재 자동 트리거의 설명은 실행 권한을 부여하는 문구가 아닙니다.
+아래 Pages 설정 변경·수동 배포 실행과 홈페이지 다운로드 버전 변경은 [AGENTS.md](https://github.com/psho0324/-/blob/main/AGENTS.md)의 작업 규칙과 배포 절차를 따릅니다. 현재 자동 트리거의 설명은 실행 권한을 부여하는 문구가 아닙니다.
 
 확장 SQL 실행 후 진행하세요.
 

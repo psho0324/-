@@ -198,6 +198,11 @@
                 <button type="button" id="update-install" class="btn primary" hidden>설치하고 다시 시작</button>
               </div>
               <p id="update-hint" class="muted set-summary">새 버전은 자동으로 내려받고, 설치를 선택하면 저장과 백업을 확인한 뒤 다시 시작해요.</p>
+              <div class="set-row" id="set-reportRow" hidden>
+                <span class="set-text"><b>문제 보고</b><span class="muted">앱·Windows 버전, 저장 방식, 동기화 상태, 최근 오류를 파일 하나로 저장해요. 일정 제목·메모, 이메일, 로그인 토큰, 파일 경로의 사용자 이름은 넣지 않아요.</span></span>
+                <span class="set-btns"><button type="button" class="btn" id="set-report">문제 보고 파일 만들기</button></span>
+              </div>
+              <p id="set-reportMsg" class="set-msg" role="status"></p>
             </div>
             <div class="card set-card account-card" id="set-accountCard" aria-labelledby="account-heading">
               <div class="account-heading">
@@ -210,6 +215,8 @@
               <p id="account-detail" class="muted set-summary">일정은 먼저 이 PC에 저장해요.</p>
               <p id="account-lastSync" class="muted set-summary" hidden></p>
               <p id="account-oversized" class="set-msg err" hidden></p>
+              <p id="account-quota" class="set-msg err" hidden></p>
+              <p id="account-invalid" class="set-msg err" hidden></p>
               <div id="account-recovery" class="account-section" hidden>
                 <p class="muted set-summary">중단된 자료 전환을 확인해야 해요. 현재 자료를 로그인 없는 자료로 보관하고 연결을 정리할 수 있어요. 저장된 계정별 사본은 유지해요.</p>
                 <button type="button" id="account-resolveRecovery" class="btn">복구 자료를 이 기기에 보관</button>

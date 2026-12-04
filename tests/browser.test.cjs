@@ -248,9 +248,10 @@ function card(page, id, list = 'project-list') {
     await releasedPage.goto(base + '/');
     await releasedPage.getByRole('button', { name: '캘린더 앱 다운로드', exact: true }).click();
     await releasedPage.locator('#download-pc-link').waitFor();
+    // The moving latest URL is replaced by the installer of the displayed version.
     assert.equal(
       await releasedPage.locator('#download-pc-link').getAttribute('href'),
-      calendarRelease.downloadUrl
+      'https://github.com/psho0324/-/releases/download/v0.1.2/MyPlanner-Setup.exe'
     );
     assert.equal(await releasedPage.locator('#download-pc-title').textContent(), 'Windows 버전');
     assert.equal(await releasedPage.locator('#download-version').textContent(), '버전 0.1.2');
@@ -311,6 +312,10 @@ function card(page, id, list = 'project-list') {
     await releasedPage.getByRole('button', { name: '캘린더 앱 다운로드', exact: true }).click();
     await releasedPage.locator('#download-pc-link').waitFor();
     assert.equal(await releasedPage.locator('#download-version').textContent(), '버전 0.1.2');
+    assert.match(
+      await releasedPage.locator('#download-pc-link').getAttribute('href'),
+      /download\/v0\.1\.2\/MyPlanner-Setup\.exe$/
+    );
     assert.equal(
       await releasedPage.locator('#download-requirements').textContent(),
       'Administrator download settings'
@@ -338,6 +343,10 @@ function card(page, id, list = 'project-list') {
     await releasedPage.getByRole('button', { name: '캘린더 앱 다운로드', exact: true }).click();
     await releasedPage.locator('#download-pc-link').waitFor();
     assert.equal(await releasedPage.locator('#download-version').textContent(), '버전 0.1.1');
+    assert.match(
+      await releasedPage.locator('#download-pc-link').getAttribute('href'),
+      /download\/v0\.1\.1\/MyPlanner-Setup\.exe$/
+    );
     await released.close();
     // Journals start with project cards. No entry list is fetched before an explicit choice.
     const journalContext = await context(),

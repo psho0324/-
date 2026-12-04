@@ -41,7 +41,9 @@ let passed = 0;
       create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
       grant usage on schema auth to anon,authenticated;
       insert into auth.users values('${account}'),('${other}');`);
-    const migration = fs.readFileSync(path.join(__dirname, '../migrations/004_planner_sync.sql'), 'utf8');
+    // 운영과 같이 004 다음에 005(용량 제한·처리 기록 해시)까지 적용한 상태에서 기존 동작을 검사합니다.
+    const migration = ['004_planner_sync.sql', '005_planner_sync_quota.sql']
+      .map(name => fs.readFileSync(path.join(__dirname, '../migrations', name), 'utf8')).join('\n');
     await db.exec(migration);
     await test('Anonymous users cannot call sync or read planner tables', async () => {
       await as(null, 'anon');

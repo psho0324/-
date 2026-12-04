@@ -147,11 +147,46 @@ test('Malformed receipts, duplicate acknowledgements and stale cursors leave the
   assert.throws(() => S.accept(prepared.state, { ...response, acks: [{ ...response.acks[0], id: 'wrong' }] }));
   assert.deepEqual(prepared.state, before);
 });
-test('Duplicate identifiers and invalid record dates fail before mutating a journal', () => {
-  const state = fresh();
-  assert.throws(() => S.stage(state, data([todo('A'), todo('B')])));
-  assert.throws(() => S.stage(state, data([], { goalDays: [{ goalId: 'g', date: '2026-02-30', status: 'missed' }] })));
-  assert.equal(S.pendingCount(state), 0);
+// 0.1.7부터: 문제 있는 항목 하나가 동기화 전체를 멈추지 않도록, 그 항목만 이 PC에 보류합니다.
+test('Duplicate identifiers and invalid record dates are held on this PC instead of stopping the journal', () => {
+  const state = fresh(), before = copy(state);
+  const dup = S.stage(state, data([todo('A'), todo('B')]));
+  assert.equal(S.pendingCount(dup), 1);
+  assert.deepEqual(S.heldItems(dup), [{ kind: 'todos', label: 'B', reason: '같은 ID를 쓰는 항목이 또 있어요.' }]);
+  const day = S.stage(state, data([], { goalDays: [{ goalId: 'g', date: '2026-02-30', status: 'missed' }] }));
+  assert.equal(S.pendingCount(day), 0);
+  assert.deepEqual(S.heldItems(day).map(i => i.reason), ['날짜가 올바르지 않아요.']);
+  assert.deepEqual(state, before, 'staging never mutates its input');
+});
+const backwards = { id: 'e-back', title: 'Backwards meeting', start: '2026-11-13T10:00', end: '2026-11-13T09:00', timeType: 'range', allDay: false };
+test('An event ending before it starts is held on this PC while the other items keep syncing', () => {
+  const server = new Server(), input = data([todo('Good')], { events: [backwards] });
+  let state = fresh(input);
+  assert.equal(S.pendingCount(state), 1);
+  assert.deepEqual(S.heldItems(state), [{ kind: 'events', label: 'Backwards meeting', reason: '끝나는 시각이 시작보다 빨라요.' }]);
+  state = exchange(server, state);
+  assert.deepEqual([...server.profile(account).rows.values()].map(r => r.id), ['task-1']);
+  assert.deepEqual(S.materialize(state, input), input, 'the held event stays on this PC unchanged');
+  const fixed = data([todo('Good')], { events: [{ ...backwards, end: '2026-11-13T11:00' }] });
+  state = S.stage(state, fixed);
+  assert.deepEqual(S.heldItems(state), []);
+  state = exchange(server, state);
+  assert.equal(server.profile(account).rows.get(JSON.stringify(['events', 'e-back'])).data.end, '2026-11-13T11:00');
+  assert.deepEqual(S.materialize(state, fixed), fixed);
+});
+test('A synced event edited into an invalid range is neither sent nor deleted from the server', () => {
+  const server = new Server(), good = { ...backwards, end: '2026-11-13T11:00' };
+  let state = exchange(server, fresh(data([], { events: [good, { ...good, id: 'e-2', title: 'Other' }] })));
+  const local = data([], { events: [backwards, { ...good, id: 'e-2', title: 'Other' }] });
+  state = S.stage(state, local);
+  assert.equal(S.pendingCount(state), 0, 'no delete or edit is queued for the held event');
+  state = exchange(server, state);
+  assert.equal(server.profile(account).rows.get(JSON.stringify(['events', 'e-back'])).data.end, '2026-11-13T11:00');
+  assert.deepEqual(S.materialize(state, local), local, 'order and the local version are kept');
+  const restarted = S.validateState(copy(state));
+  assert.deepEqual(S.materialize(restarted, local), local);
+  assert.equal(S.mergeVisible(local, local, local).events[0].end, '2026-11-13T09:00', 'the screen merge tolerates the held item');
+  assert.throws(() => S.validateState({ ...copy(state), invalid: { x: { kind: 'nope', data: {}, reason: '', index: 0 } } }), /Invalid/);
 });
 test('A large local edit survives a remote change, restart and shortening, preserving the conflict', () => {
   const server = new Server();
@@ -164,7 +199,7 @@ test('A large local edit survives a remote change, restart and shortening, prese
   a = S.accept(prepared.state, server.sync(account, prepared.request));
   a = S.validateState(copy(a));
   assert.deepEqual(visible(a).todos.find(t => t.id === large.id), large);
-  assert.deepEqual(S.pendingSummary(a), { total: 1, sendable: 0, oversizedItems: [{ kind: 'todos', label: 'Local' }] });
+  assert.deepEqual(S.pendingSummary(a), { total: 1, sendable: 0, oversizedItems: [{ kind: 'todos', label: 'Local' }], quotaHeld: 0 });
   assert.deepEqual(S.prepare(a).request.ops, []);
   assert.equal(S.mergeVisible(data(), visible(a), data()).todos[0].memo, large.memo);
   const shortened = visible(a); shortened.todos.find(t => t.id === large.id).memo = 'short';
@@ -322,5 +357,75 @@ test('A request saved with NUL characters by an older version is cleaned before 
   const state = S.accept(retry.state, server.sync(account, retry.request));
   assert.equal(S.pendingCount(state), 0);
   assert.equal(visible(state).todos[0].title, 'Old title');
+});
+// 서버 저장 공간 제한(005): 한도를 넘기게 만드는 변경만 항목 단위로 거절됩니다.
+class QuotaServer extends Server {
+  constructor(maxItems) { super(); this.maxItems = maxItems; }
+  sync(user, request) {
+    const p = this.profile(user), live = () => [...p.rows.values()].filter(row => row.data !== null).length;
+    const allowed = [], rejected = new Set();
+    for (const op of request.ops) {
+      const key = JSON.stringify([op.kind, op.id]), grows = op.data !== null && !(p.rows.get(key)?.data);
+      if (!p.receipts.has(op.opId) && grows && live() + allowed.filter(o => o.data !== null && !p.rows.get(JSON.stringify([o.kind, o.id]))?.data).length >= this.maxItems) rejected.add(op.opId);
+      else allowed.push(op);
+    }
+    const response = super.sync(user, { ...request, ops: allowed });
+    const acks = request.ops.map(op => rejected.has(op.opId)
+      ? { opId: op.opId, kind: op.kind, id: op.id, revision: null, conflictId: null, rejected: 'quota' }
+      : response.acks.find(ack => ack.opId === op.opId));
+    const usage = { items: live(), bytes: 0, rows: p.rows.size, maxItems: this.maxItems, maxBytes: 1e9, maxRows: 1e9 };
+    return { ...response, acks, usage };
+  }
+}
+test('A quota-rejected item is held locally while other items and pulls keep syncing', () => {
+  const server = new QuotaServer(2);
+  let state = fresh(data([todo('One', 't1'), todo('Two', 't2'), todo('Three', 't3')]));
+  state = exchange(server, state);
+  assert.deepEqual(S.pendingSummary(state), { total: 1, sendable: 0, oversizedItems: [], quotaHeld: 1 });
+  assert.equal(visible(state).todos.length, 3, 'the held item stays on this PC');
+  // 받기와 다른 변경은 계속됩니다. 보류한 항목은 공간이 없으니 다시 보내지 않습니다.
+  state = S.stage(state, data([todo('One edited', 't1'), todo('Two', 't2'), todo('Three', 't3')]));
+  const next = S.prepare(state);
+  assert.deepEqual(next.request.ops.map(op => op.id), ['t1']);
+  state = S.accept(next.state, server.sync(account, next.request));
+  assert.equal(S.pendingSummary(state).quotaHeld, 1);
+  // 저장해 둔 상태를 다시 읽어도 보류 정보가 유지됩니다.
+  state = S.validateState(copy(state));
+  // 다른 항목을 지워 공간이 생기면 보류했던 변경을 다시 보냅니다.
+  state = exchange(server, S.stage(state, data([todo('One edited', 't1'), todo('Three', 't3')])));
+  state = exchange(server, state);
+  assert.equal(S.pendingCount(state), 0);
+  assert.deepEqual(S.pendingSummary(state).quotaHeld, 0);
+  assert.deepEqual([...server.profile(account).rows.values()].filter(row => row.data).map(row => row.id).sort(), ['t1', 't3']);
+});
+test('Editing a held item retries it once with the new content', () => {
+  const server = new QuotaServer(1);
+  let state = exchange(server, fresh(data([todo('One', 't1'), todo('Two', 't2')])));
+  assert.equal(S.pendingSummary(state).quotaHeld, 1);
+  state = S.stage(state, data([todo('One', 't1'), todo('Two shorter', 't2')]));
+  assert.deepEqual(S.prepare(state).request.ops.map(op => op.id), ['t2']);
+});
+test('A deletion made after a quota-rejected edit is still sent, not held', () => {
+  // 가득 찬 계정에서 항목을 키운 변경이 응답을 기다리는 동안 사용자가 그 항목을 지운 경우
+  const server = new Server();
+  let state = exchange(server, fresh(data([todo('Small', 't1')])));
+  state = S.stage(state, data([todo('Grown '.repeat(50), 't1')]));
+  const grow = S.prepare(state);
+  state = S.stage(grow.state, data([]));                       // 응답 전에 삭제
+  const op = grow.request.ops[0];
+  const rejected = { acks: [{ opId: op.opId, kind: op.kind, id: op.id, revision: null, conflictId: null, rejected: 'quota' }],
+    changes: [], cursor: grow.request.cursor, hasMore: false,
+    usage: { items: 1, bytes: 100, rows: 1, maxItems: 1, maxBytes: 100, maxRows: 10 } };
+  state = S.accept(state, rejected);
+  assert.equal(S.pendingSummary(state).quotaHeld, 0, 'a newer deletion must not be held');
+  const next = S.prepare(state);
+  assert.deepEqual(next.request.ops.map(o => [o.id, o.data]), [['t1', null]]);
+});
+test('Malformed quota acknowledgements are rejected', () => {
+  const prepared = S.prepare(fresh(data([todo('One', 't1')])));
+  const op = prepared.request.ops[0];
+  const bad = { acks: [{ opId: op.opId, kind: op.kind, id: op.id, revision: 3, conflictId: null, rejected: 'quota' }], changes: [], cursor: 0, hasMore: false };
+  assert.throws(() => S.accept(prepared.state, bad), /Invalid operation acknowledgement/);
+  assert.throws(() => S.validateState({ ...copy(prepared.state), quotaHeld: [7] }), /Invalid/);
 });
 console.log(passed + ' offline sync core checks passed');

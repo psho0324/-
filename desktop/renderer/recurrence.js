@@ -115,5 +115,35 @@
     return out;
   }
 
-  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange };
+  // 반복의 시작 날짜를 옮기면 모든 회차가 함께 움직입니다. 날짜로 기록한 지운 회차(exceptions)와
+  // 완료 표시(doneOn)를 같은 번째 회차의 새 날짜로 옮겨요. 반복 종류·간격이 바뀌었거나 회차가 아닌
+  // 날짜는 맞출 수 없으니 그대로 둡니다.
+  const UNIT_DAYS = { daily: 1, weekly: 7, monthly: 30.436875, yearly: 365.2425 };
+  const intervalOf = (ev) => (ev.repeatInterval > 0 ? ev.repeatInterval : 1);
+  function occurrenceIndex(ev, key) {
+    const base = parseLocal(ev.start);
+    const diff = Math.round((parseLocal(key) - parseLocal(ev.start.slice(0, 10))) / 864e5);
+    const guess = Math.round(diff / (UNIT_DAYS[ev.repeat] * intervalOf(ev)));
+    for (const k of [guess, guess - 1, guess + 1, guess - 2, guess + 2]) {
+      if (k >= 0 && fmtDate(nthStart(ev, base, k)) === key) return k;
+    }
+    return -1;
+  }
+  function moveOccurrenceKeys(before, after) {
+    const exceptions = Array.isArray(after.exceptions) ? after.exceptions : [];
+    const doneOn = after.doneOn && typeof after.doneOn === 'object' ? after.doneOn : {};
+    const same = { exceptions: [...exceptions], doneOn: { ...doneOn } };
+    if (!UNIT_DAYS[before.repeat] || before.repeat !== after.repeat || intervalOf(before) !== intervalOf(after) ||
+        before.start.slice(0, 10) === after.start.slice(0, 10)) return same;
+    const base = parseLocal(after.start);
+    const move = (key) => {
+      const k = occurrenceIndex(before, key);
+      return k < 0 ? key : fmtDate(nthStart(after, base, k));
+    };
+    const moved = { exceptions: [...new Set(exceptions.map(move))], doneOn: {} };
+    for (const [key, value] of Object.entries(doneOn)) moved.doneOn[move(key)] = value;
+    return moved;
+  }
+
+  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange, moveOccurrenceKeys };
 });

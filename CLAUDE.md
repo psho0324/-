@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # CLAUDE.md — 떠돌이의 작업실 작업 지침
 
 이 저장소에서 작업하는 Claude가 매번 처음에 읽는 지침입니다. 자세한 내용은 README.md, SETUP.md, desktop/README.md가 기준이며, 이 파일은 그 문서들의 요약과 작업 규칙입니다.

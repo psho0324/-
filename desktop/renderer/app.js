@@ -1,7 +1,14 @@
 (() => {
   'use strict';
 
-  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange } = window.Recurrence;
+  // 화면에서 난 오류는 설치한 앱의 최근 오류 기록(문제 보고)에 남깁니다. 내용은 main에서 개인 정보를 지운 뒤 저장해요.
+  const reportScreenError = (source, error) => {
+    try { window.plannerDiagnostics?.reportError(source, error && error.message ? error.message : String(error || '')); } catch { /* 기록 실패는 무시 */ }
+  };
+  window.addEventListener('error', (e) => reportScreenError('screen', e.error || e.message));
+  window.addEventListener('unhandledrejection', (e) => reportScreenError('promise', e.reason));
+
+  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, moveOccurrenceKeys } = window.Recurrence;
   const $ = (sel, root = document) => root.querySelector(sel);
 
   const COLORS = ['#3b82f6', '#ef4444', '#22a06b', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
@@ -383,9 +390,10 @@
   function isLateOcc(o, info = backlogInfo()) {
     return !isRepeating(o.ev) && o.start < info.today && o.end <= info.today && fmtDate(o.start) >= info.since && !isOccDone(o.ev, o);
   }
+  // 체크하지 않은 지난 일정도 달력에 흐리게 보여 줍니다(홈의 '밀린 할 일'에도 그대로 남아요).
   const calOccs = (days) => {
     const info = backlogInfo();
-    return occurrencesForDays(days).filter((o) => !isLateOcc(o, info));
+    return occurrencesForDays(days).map((o) => (isLateOcc(o, info) ? { ...o, late: true } : o));
   };
 
   // 밀린 일 목록 (날짜 오래된 순). ignoreFilter=true면 카테고리 필터를 무시(홈).
@@ -632,8 +640,8 @@
     const repeating = o.ev.repeat && o.ev.repeat !== 'none';
     const name = (repeating ? '↻ ' : '') + (o.ev.title || '(제목 없음)');
     const el = h('div', {
-      class: 'chip' + (solid ? ' solid' : '') + (isOccDone(o.ev, o) ? ' done' : ''),
-      title: o.ev.title || '',
+      class: 'chip' + (solid ? ' solid' : '') + (isOccDone(o.ev, o) ? ' done' : '') + (o.late ? ' past' : ''),
+      title: (o.ev.title || '') + (o.late ? ' · 지난 일정(아직 체크하지 않음)' : ''),
       onclick: (e) => {
         e.stopPropagation();
         openEventDialog(o.ev, { occDate: fmtDate(o.start) });
@@ -691,7 +699,7 @@
     for (const day of days) {
       const k = fmtDate(day);
       const dots = [
-        ...dayOccs(occs, day).map((o) => ({ c: evColor(o.ev) })),
+        ...dayOccs(occs, day).map((o) => ({ c: evColor(o.ev), past: !!o.late })),
         ...projectsForDay(day).map((p) => ({ c: catById(p.categoryId)?.color || UNCAT_COLOR })),
         ...todosForDay(day).map((t) => ({ c: catById(todoCatId(t))?.color || 'var(--muted)', todo: true })),
       ];
@@ -705,7 +713,7 @@
       h('div', { class: 'cell-top' }, h('div', { class: 'num' + wk + (hol ? ' hol' : ''), text: String(day.getDate()) })),
       h('div', { class: 'dots' },
         dots.slice(0, 3).map((d) => {
-          const dot = h('i', { class: 'dot' + (d.todo ? ' todo' : '') });
+          const dot = h('i', { class: 'dot' + (d.todo ? ' todo' : '') + (d.past ? ' past' : '') });
           dot.style.setProperty('--c', d.c);
           return dot;
         }),
@@ -870,8 +878,8 @@
       for (const it of items) {
         const ev = it.o.ev;
         const el = h('div', {
-          class: 'tg-event' + (isPoint(ev) ? ' point-event' + (it.s > 24 * 60 - 50 ? ' point-late' : '') : '') + (isOccDone(ev, it.o) ? ' done' : ''),
-          title: ev.title || '',
+          class: 'tg-event' + (isPoint(ev) ? ' point-event' + (it.s > 24 * 60 - 50 ? ' point-late' : '') : '') + (isOccDone(ev, it.o) ? ' done' : '') + (it.o.late ? ' past' : ''),
+          title: (ev.title || '') + (it.o.late ? ' · 지난 일정(아직 체크하지 않음)' : ''),
           style: {
             top: `${(it.s / 60) * HOUR_H}px`,
             height: `${Math.max(16, ((it.e - it.s) / 60) * HOUR_H - 2)}px`,
@@ -1451,7 +1459,7 @@
 
     // 점 표시: 일정 / 할 일(마감) / 목표일. 홈은 필터와 상관없이 전체를 봅니다.
     const info = backlogInfo();
-    const occs = occurrencesForDays(days, true).filter((o) => !isLateOcc(o, info));
+    const occs = occurrencesForDays(days, true).map((o) => (isLateOcc(o, info) ? { ...o, late: true } : o));
     const todoDays = new Set(data.todos.filter((t) => !t.done && t.due && t.due >= info.todayKey).map((t) => t.due));
     const goalDays = new Set(data.projects.filter((p) => p.status !== 'done' && p.due).map((p) => p.due));
     const todayKey = fmtDate(new Date());
@@ -1462,7 +1470,8 @@
     for (const d of days) {
       const key = fmtDate(d);
       const dots = [];
-      if (dayOccs(occs, d).length) dots.push(h('i', { class: 'dot-ev' }));
+      const evs = dayOccs(occs, d);
+      if (evs.length) dots.push(h('i', { class: 'dot-ev' + (evs.every((o) => o.late) ? ' past' : '') }));
       if (todoDays.has(key)) dots.push(h('i', { class: 'dot-td' }));
       if (goalDays.has(key)) dots.push(h('i', { class: 'dot-gl' }));
       grid.append(h('button', {
@@ -2182,6 +2191,13 @@
       setOccDone(obj, editing.occDate, $('#ev-done').checked);
     }
 
+    // 반복의 시작 요일·날짜를 옮기면 지운 회차와 완료 표시도 같은 번째 회차로 옮깁니다.
+    if (editing.ev && isRepeating(editing.ev) && repeat !== 'none') {
+      const moved = moveOccurrenceKeys(editing.ev, obj);
+      obj.exceptions = moved.exceptions;
+      obj.doneOn = moved.doneOn;
+    }
+
     // 비반복 일정의 날짜를 편집해 옮겨도 완료 표시를 새 날짜로 옮깁니다.
     if (editing.ev && !isRepeating(editing.ev) && repeat === 'none') {
       const oldKey = editing.ev.start.slice(0, 10);
@@ -2590,6 +2606,20 @@
         msg.className = 'set-msg err';
       } finally { button.disabled = false; }
     };
+    // 문제 보고 파일: 개인 정보를 뺀 진단 내용을 설치한 앱이 파일로 저장합니다.
+    $('#set-report').addEventListener('click', async (e) => {
+      const button = e.currentTarget, msg = $('#set-reportMsg');
+      if (!window.plannerDiagnostics || button.disabled) return;
+      button.disabled = true;
+      try {
+        const r = await window.plannerDiagnostics.saveReport();
+        msg.textContent = r && r.saved ? `저장했어요: ${r.name}. 문제를 알릴 때 이 파일을 함께 보내 주세요.` : '';
+        msg.className = 'set-msg ok';
+      } catch {
+        msg.textContent = '문제 보고 파일을 만들지 못했어요. 저장할 위치의 쓰기 권한을 확인한 뒤 다시 시도해 주세요.';
+        msg.className = 'set-msg err';
+      } finally { button.disabled = false; }
+    });
     $('#set-folderOpen').addEventListener('click', (e) => nativeAction(e.currentTarget, '#set-folderMsg', async () => {
       if (await N().openFolder()) throw new Error('Open folder failed');
     }, '저장 폴더를 열지 못했어요. 폴더가 있는지 확인한 뒤 다시 시도해 주세요.'));
@@ -2627,6 +2657,15 @@
         });
       }
     }
+    // 검사에 걸려 이 PC에만 보류한 항목이 새로 생기면 알려 줍니다. 자세한 이유는 설정 화면에 있어요.
+    document.addEventListener('planner:sync-held', (e) => {
+      const items = Array.isArray(e.detail?.items) ? e.detail.items : [];
+      if (!items.length) return;
+      const kinds = { events: '일정', todos: '할 일', projects: '목표', categories: '카테고리', goalRecords: '실천 기록', goalDays: '실천일' };
+      const first = items[0];
+      toast(`${kinds[first.kind] || '항목'} ‘${first.label}’${items.length > 1 ? ` 외 ${items.length - 1}건` : ''}은 동기화하지 못해 이 PC에만 두었어요. ${first.reason} 다른 항목은 계속 동기화해요.`,
+        { label: '자세히', run: () => goPage('settings') }, 12000);
+    });
     // 계정 동기화는 native 저장 후 조용히 반영합니다. IPC 이후의 로컬 변경도 보존해요.
     if (typeof window.storage?.onSyncedChange === 'function') {
       window.storage.onSyncedChange(({ data: next, baseData, reason }) => {
@@ -3002,6 +3041,7 @@
   }
 
   function renderSettings() {
+    $('#set-reportRow').hidden = !window.plannerDiagnostics;
     $('#set-theme').value = window.PlannerTheme.getMode();
     $('#set-category-list').replaceChildren(...data.categories.map((c) =>
       h('div', { class: 'category-manage-row' },

@@ -386,6 +386,43 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS', name);
     assert.equal(done.status, 'synced'); assert.deepEqual(done.oversizedItems, []);
     assert.equal(b.data.todos.find(t => t.id === held.id).memo, 'shorter');
   });
+  await test('A full server reports quota-exceeded, keeps the item on this PC and still syncs other changes', async () => {
+    const backend = server(), f = fixture({ backend, initial: { ...blank(), todos: [todo('one', 'Fits'), todo('two', 'Too many')] } });
+    let full = true;
+    f.setRpc(request => {
+      const allowed = full ? request.p_ops.filter(op => op.id !== 'two') : request.p_ops;
+      const response = backend.sync(A, { ...request, p_ops: allowed });
+      return { ...response, usage: { items: full ? 1 : 0, bytes: 0, rows: 1, maxItems: 1, maxBytes: 1e9, maxRows: 1e9 },
+        acks: request.p_ops.map(op => allowed.includes(op) ? response.acks.find(a => a.opId === op.opId)
+          : { opId: op.opId, kind: op.kind, id: op.id, revision: null, conflictId: null, rejected: 'quota' }) };
+    });
+    await f.service.connect({ importLocal: true });
+    const state = await f.service.syncNow();
+    assert.equal(state.status, 'quota-exceeded'); assert.equal(state.quotaHeld, 1); assert.equal(state.pending, 0);
+    assert.equal(state.error, null, 'a full server is not a connection error');
+    assert.deepEqual(f.data.todos.map(t => t.id), ['one', 'two']);
+    assert.deepEqual([...backend.users.get(A).rows.values()].map(r => r.id), ['one']);
+    full = false;
+    f.userSave({ ...f.data, todos: f.data.todos.filter(t => t.id !== 'one') });
+    await f.service.syncNow();
+    const done = await f.service.syncNow();
+    assert.equal(done.status, 'synced'); assert.equal(done.quotaHeld, 0);
+  });
+  await test('One backwards event is reported and held while the rest of the account keeps syncing', async () => {
+    const bad = { id: 'e-bad', title: 'Imported meeting', start: '2026-11-13T10:00', end: '2026-11-13T09:00', allDay: false, timeType: 'range' };
+    const backend = server(), f = fixture({ backend, initial: { ...blank(), events: [bad], todos: [todo('one', 'Fine')] } });
+    await f.service.connect({ importLocal: true });
+    const state = await f.service.syncNow();
+    assert.equal(state.error, null, 'a held item is not a connection error');
+    assert.equal(state.status, 'held'); assert.equal(state.pending, 0);
+    assert.deepEqual(state.invalidItems, [{ kind: 'events', label: 'Imported meeting', reason: '끝나는 시각이 시작보다 빨라요.' }]);
+    assert.deepEqual([...backend.users.get(A).rows.values()].map(r => r.id), ['one']);
+    assert.deepEqual(f.data.events, [bad], 'the item stays on this PC');
+    f.userSave({ ...f.data, events: [{ ...bad, end: '2026-11-13T11:00' }] });
+    const done = await f.service.syncNow();
+    assert.equal(done.status, 'synced'); assert.deepEqual(done.invalidItems, []);
+    assert(backend.users.get(A).rows.has(JSON.stringify(['events', 'e-bad'])));
+  });
   await test('Failed renderer flush blocks native remote replacement until local saving recovers', async () => {
     let flush = true;
     const f = fixture({ initial: { ...blank(), todos: [todo('one', 'Local task')] }, beforeApply: async () => flush });

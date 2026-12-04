@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, Notification, Tray, Menu, nativeImage, dialog, shell, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { pathToFileURL } = require('url');
 const { createStore } = require('./store.js');
 const { createUpdateController } = require('./updater.js');
@@ -8,6 +9,7 @@ const { createReminderScheduler } = require('./reminders.js');
 const { createAccountService } = require('./account-service.js');
 const { createSyncService } = require('./sync-service.js');
 const { classifyAppLaunch } = require('./app-return.js');
+const { createErrorLog, redact, dataSecrets, buildReport } = require('./diagnostics.js');
 const packageInfo = require('./package.json');
 const accountTestBuild = packageInfo.plannerAccountTest === true;
 
@@ -42,9 +44,29 @@ let trayTipShown = false;
 const trustedSender = (event) => !!win && !win.isDestroyed()
   && event?.sender === win.webContents
   && event?.senderFrame === win.webContents.mainFrame;
+// ---------- 최근 오류 기록(문제 보고용) ----------
+// 일정 제목·메모, 이메일, 토큰, 경로의 사용자 이름은 기록하기 전에 지웁니다.
+let errorLog = null;
+let lastSyncErrorCode = null;
+function localUserNames() {
+  const names = [process.env.USERNAME, process.env.USER];
+  try { names.push(os.userInfo().username); } catch { /* 사용자 정보를 읽지 못해도 경로 규칙으로 지웁니다. */ }
+  return names.filter(Boolean);
+}
+const redactOptions = () => ({ userNames: localUserNames(), secrets: dataSecrets(data) });
+function logError(source, error) {
+  try {
+    if (!errorLog) errorLog = createErrorLog({ file: path.join(app.getPath('userData'), 'planner-error-log.json'), redactor: value => redact(value, redactOptions()) });
+    errorLog.record(source, error);
+  } catch { /* 진단 기록 실패는 앱 동작을 막지 않습니다. */ }
+}
+
 const handle = (channel, listener) => ipcMain.handle(channel, (event, ...args) => {
   if (!trustedSender(event)) throw new Error('앱 화면에서만 사용할 수 있는 요청이에요.');
-  return listener(event, ...args);
+  try {
+    const out = listener(event, ...args);
+    return out && typeof out.then === 'function' ? out.catch(e => { logError(channel, e); throw e; }) : out;
+  } catch (e) { logError(channel, e); throw e; }
 });
 const listen = (channel, listener) => ipcMain.on(channel, (event, ...args) => {
   if (trustedSender(event)) listener(event, ...args);
@@ -175,7 +197,7 @@ function refreshTray() {
   }
   menu.push({ type: 'separator' }, { label: '종료', click: () => { isQuitting = true; app.quit(); } });
   try { tray.setContextMenu(Menu.buildFromTemplate(menu)); }
-  catch { console.error('트레이 메뉴를 갱신하지 못했어요.'); }
+  catch (e) { console.error('트레이 메뉴를 갱신하지 못했어요.'); logError('tray', e); }
 }
 
 // 일정/설정 JSON과 분리한 내부 기록에는 알림을 실제 표시한 버전만 저장합니다.
@@ -195,10 +217,11 @@ function rememberUpdateNotice(version) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file + '.tmp', JSON.stringify({ versions: [...announcedUpdates] }), 'utf8');
     fs.renameSync(file + '.tmp', file);
-  } catch { console.error('업데이트 알림 기록을 저장하지 못했어요.'); }
+  } catch (e) { console.error('업데이트 알림 기록을 저장하지 못했어요.'); logError('update-notice', e); }
 }
 
 function announceUpdate(state) {
+  if (state?.status === 'error' && updateState?.status !== 'error') logError('update', { code: 'PLANNER_UPDATE_' + String(state.issue || 'error').toUpperCase().replace(/[^A-Z0-9]+/g, '_'), message: `업데이트 확인·다운로드 실패(${state.issue || '알 수 없음'})` });
   updateState = state;
   refreshTray();
   if (win && !win.isDestroyed()) win.webContents.send('updates:state', state);
@@ -221,10 +244,11 @@ function announceUpdate(state) {
       if (!shown) announcedUpdates.delete(state.version);
     });
     n.show();
-  } catch {
+  } catch (e) {
     if (n) liveNotifications.delete(n);
     if (!shown) announcedUpdates.delete(state.version);
     console.error('업데이트 준비 알림을 표시하지 못했어요.');
+    logError('update-notice', e);
   }
 }
 
@@ -238,6 +262,7 @@ function createTray() {
   } catch (e) {
     tray = null; // 트레이를 못 만들면 X 버튼이 그냥 종료하도록 둡니다
     console.error('트레이 생성 실패', e);
+    logError('tray', e);
   }
 }
 
@@ -285,6 +310,7 @@ function applyAutoStart() {
     appliedAutoStart = want;
   } catch (e) {
     console.error('자동 실행 설정 실패', e);
+    logError('auto-start', e);
   }
 }
 
@@ -297,7 +323,7 @@ function checkReminders() {
     if (!reminders) reminders = createReminderScheduler({
       getData: () => data,
       stateFile: path.join(app.getPath('userData'), 'planner-reminder-state.json'),
-      onError: () => console.error('일정 알림 기록을 처리하지 못했어요.'),
+      onError: (problem) => { console.error('일정 알림 기록을 처리하지 못했어요.'); logError('reminders:' + (problem?.phase || 'error'), problem?.message); },
       notify: (notice, hooks) => {
         const n = new Notification({ title: notice.title, body: notice.body });
         liveNotifications.add(n);
@@ -310,7 +336,7 @@ function checkReminders() {
       },
     });
     reminders.tick();
-  } catch { console.error('일정 알림을 확인하지 못했어요. 기기 저장은 유지돼요.'); }
+  } catch (e) { console.error('일정 알림을 확인하지 못했어요. 기기 저장은 유지돼요.'); logError('reminders', e); }
 }
 
 function accountState() {
@@ -319,7 +345,11 @@ function accountState() {
   return { auth, sync: { ...state, lastSyncedAt: state.lastSyncAt || null } };
 }
 function emitAccountState() {
-  if (win && !win.isDestroyed()) try { win.webContents.send('account:state', accountState()); } catch {}
+  const state = accountState();
+  const code = state.sync?.error?.code || null;
+  if (code && code !== lastSyncErrorCode) logError('sync', state.sync.error);
+  lastSyncErrorCode = code;
+  if (win && !win.isDestroyed()) try { win.webContents.send('account:state', state); } catch {}
 }
 
 // ---------- 시작 ----------
@@ -338,7 +368,7 @@ function start() {
     store = createStore({ userDataDir: app.getPath('userData') });
     const loaded = store.load();
     data = loaded.data;
-    try { store.backupIfNeeded(); } catch (e) { console.error('자동 백업 실패', e); }
+    try { store.backupIfNeeded(); } catch (e) { console.error('자동 백업 실패', e); logError('backup', e); }
     loadUpdateNotices();
 
     handle('app:version', () => app.getVersion());
@@ -500,6 +530,7 @@ function start() {
         requireIndependentFolder();
         data = store.useDir(dir, mode, data);
       } catch (e) {
+        logError('storage:chooseFolder', e);
         return { error: e.message };
       }
       appliedAutoStart = null;
@@ -515,9 +546,36 @@ function start() {
         data = store.useDir(app.getPath('userData'), 'current', data);
         checkReminders();
       } catch (e) {
+        logError('storage:resetFolder', e);
         return { error: e.message };
       }
       return { data, info: store.info() };
+    });
+
+    // ---------- 문제 보고 ----------
+    // 화면에서 난 오류도 같은 기록에 남깁니다(형식과 길이를 제한).
+    listen('diagnostics:renderer-error', (_e, payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const source = typeof payload.source === 'string' ? payload.source.slice(0, 40) : 'screen';
+      logError('renderer:' + source, typeof payload.message === 'string' ? payload.message.slice(0, 1000) : '화면 오류');
+    });
+    handle('diagnostics:report', async () => {
+      const report = buildReport({
+        generatedAt: new Date(), appVersion: app.getVersion(), platform: process.platform, arch: process.arch,
+        systemVersion: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : os.release(),
+        storage: store.info(), sync: accountState().sync, update: updates?.getState() || null,
+        errors: errorLog ? errorLog.list() : [],
+      }, redactOptions());
+      const now = new Date(), two = n => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`;
+      const r = await dialog.showSaveDialog(win || undefined, {
+        title: '문제 보고 파일 저장',
+        defaultPath: path.join(app.getPath('desktop'), `내플래너-문제보고-${stamp}.txt`),
+        filters: [{ name: '텍스트 파일', extensions: ['txt'] }],
+      });
+      if (!r || r.canceled || !r.filePath) return { canceled: true };
+      fs.writeFileSync(r.filePath, report, 'utf8');
+      return { saved: true, name: path.basename(r.filePath) };
     });
 
     handle('backups:list', () => store.listBackups());
@@ -528,6 +586,7 @@ function start() {
         data = store.restoreBackup(name);
         sync?.localSaved(data);
       } catch (e) {
+        logError('backups:restore', e);
         return { error: e.message };
       }
       appliedAutoStart = null;
@@ -557,10 +616,10 @@ function start() {
     checkReminders();
 
     // 하루가 바뀌면 새 백업, 다른 PC(동기화 폴더)에서 바뀐 내용은 화면에 반영
-    setInterval(() => { try { store.backupIfNeeded(); } catch (e) { console.error(e); } }, 60 * 60 * 1000);
+    setInterval(() => { try { store.backupIfNeeded(); } catch (e) { console.error(e); logError('backup', e); } }, 60 * 60 * 1000);
     setInterval(() => {
       let ext = null;
-      try { ext = store.checkExternal(); } catch (e) { console.error(e); }
+      try { ext = store.checkExternal(); } catch (e) { console.error(e); logError('sync-folder', e); }
       if (!ext) return;
       data = ext;
       sync?.localSaved(data);
@@ -572,6 +631,7 @@ function start() {
 
     app.on('activate', () => showWindow());
   }).catch(async (error) => {
+    logError('startup', error);
     try {
       const failure = startupFailure(error);
       const result = await dialog.showMessageBox(failure.options);
