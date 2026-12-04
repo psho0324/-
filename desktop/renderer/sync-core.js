@@ -102,14 +102,16 @@
   function validDateTime(value) {
     return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}(T([01]\d|2[0-3]):[0-5]\d)?$/.test(value) && validDate(value.slice(0, 10));
   }
+  // 항목 하나의 검사 실패에는 화면에 보여 줄 이유(reason)를 붙입니다. 동기화는 그 항목만 보류합니다.
+  const bad = (message, reason) => Object.assign(new Error(message), { reason });
   function itemId(kind, data) {
-    if (!object(data)) throw new Error('A sync item must be an object');
+    if (!object(data)) throw bad('A sync item must be an object', '항목 형식이 올바르지 않아요.');
     const id = kind === 'goalDays' ? data.goalId + '|' + data.date : data.id;
-    if (typeof id !== 'string' || !id.trim() || id.length > 512) throw new Error('Invalid sync item identifier');
+    if (typeof id !== 'string' || !id.trim() || id.length > 512) throw bad('Invalid sync item identifier', 'ID가 올바르지 않아요.');
     if (kind === 'goalDays' && (typeof data.goalId !== 'string' || !data.goalId.trim() || !validDate(data.date) || data.status !== 'missed'))
-      throw new Error('Invalid missed-day record');
+      throw bad('Invalid missed-day record', validDate(data.date) ? '실천일 기록이 올바르지 않아요.' : '날짜가 올바르지 않아요.');
     if (kind === 'goalRecords' && (typeof data.activityId !== 'string' || !data.activityId.trim() || !validDate(data.date)))
-      throw new Error('Invalid practice record');
+      throw bad('Invalid practice record', validDate(data.date) ? '실천 기록의 활동이 올바르지 않아요.' : '날짜가 올바르지 않아요.');
     return id;
   }
   function checkItem(kind, id, data) {
@@ -117,38 +119,68 @@
     if (data !== null && itemId(kind, data) !== id) throw new Error('Sync item identifier does not match its data');
     if (data === null) return;
     for (const field of ['title', 'memo']) {
-      if (own(data, field) && typeof data[field] !== 'string') throw new Error('Invalid sync text field: ' + field);
+      if (own(data, field) && typeof data[field] !== 'string') throw bad('Invalid sync text field: ' + field, '제목이나 메모가 글자가 아니에요.');
     }
     for (const field of ['due', 'repeatUntil']) {
-      if (data[field] != null && data[field] !== '' && !validDate(data[field])) throw new Error('Invalid sync date field: ' + field);
+      if (data[field] != null && data[field] !== '' && !validDate(data[field]))
+        throw bad('Invalid sync date field: ' + field, field === 'due' ? '마감 날짜가 올바르지 않아요.' : '반복 종료일이 올바르지 않아요.');
     }
     if (kind === 'events') {
       if (!validDateTime(data.start) || (own(data, 'end') && (!validDateTime(data.end) || data.end.length !== data.start.length)))
-        throw new Error('Invalid event start or end');
-      if (own(data, 'end') && (data.end < data.start || (data.timeType === 'point' && data.end !== data.start)))
-        throw new Error('Inconsistent event time range');
-      if (own(data, 'repeat') && !['none', 'daily', 'weekly', 'monthly', 'yearly'].includes(data.repeat)) throw new Error('Invalid event repeat');
-      if (own(data, 'exceptions') && (!Array.isArray(data.exceptions) || data.exceptions.some(date => !validDate(date)))) throw new Error('Invalid event exceptions');
-      if (own(data, 'allDay') && typeof data.allDay !== 'boolean') throw new Error('Invalid event all-day flag');
+        throw bad('Invalid event start or end', '시작이나 끝 날짜·시각이 올바르지 않아요.');
+      if (own(data, 'end') && data.end < data.start) throw bad('Inconsistent event time range', '끝나는 시각이 시작보다 빨라요.');
+      if (own(data, 'end') && data.timeType === 'point' && data.end !== data.start)
+        throw bad('Inconsistent event time range', '시각만 있는 일정인데 끝 시각이 시작과 달라요.');
+      if (own(data, 'repeat') && !['none', 'daily', 'weekly', 'monthly', 'yearly'].includes(data.repeat)) throw bad('Invalid event repeat', '반복 설정을 알 수 없어요.');
+      if (own(data, 'exceptions') && (!Array.isArray(data.exceptions) || data.exceptions.some(date => !validDate(date))))
+        throw bad('Invalid event exceptions', '반복에서 뺀 날짜가 올바르지 않아요.');
+      if (own(data, 'allDay') && typeof data.allDay !== 'boolean') throw bad('Invalid event all-day flag', '종일 설정이 올바르지 않아요.');
     }
-    if (kind === 'todos' && own(data, 'done') && typeof data.done !== 'boolean') throw new Error('Invalid task completion flag');
+    if (kind === 'todos' && own(data, 'done') && typeof data.done !== 'boolean') throw bad('Invalid task completion flag', '완료 표시가 올바르지 않아요.');
     if (kind === 'categories' && (typeof data.name !== 'string' || (own(data, 'color') && !/^#[0-9a-f]{3,8}$/i.test(data.color))))
-      throw new Error('Invalid category fields');
+      throw bad('Invalid category fields', '카테고리 이름이나 색이 올바르지 않아요.');
   }
-  function extract(data) {
+  // held가 배열이면 검사에 걸린 항목을 던지지 않고 그 배열에 모읍니다(보류).
+  // key는 그 항목이 가리는 기존 항목의 키예요. 중복이나 ID 문제처럼 가릴 항목이 없으면 null입니다.
+  function extract(data, held = null) {
     if (!object(data)) throw new Error('Planner data must be an object');
     const rows = {};
     for (const kind of KINDS) {
       const items = data[kind] === undefined ? [] : data[kind];
       if (!Array.isArray(items)) throw new Error('Planner collection is not an array: ' + kind);
-      for (const raw of items) {
-        const item = withoutNul(clone(raw)), id = itemId(kind, item), key = keyOf(kind, id);
-        checkItem(kind, id, item);
-        if (own(rows, key)) throw new Error('Duplicate sync item identifier: ' + kind);
-        rows[key] = { kind, id, data: item };
-      }
+      items.forEach((raw, index) => {
+        const item = withoutNul(clone(raw === undefined ? null : raw));
+        let key = null;
+        try {
+          const id = itemId(kind, item);
+          key = keyOf(kind, id);
+          checkItem(kind, id, item);
+          if (own(rows, key)) { key = null; throw bad('Duplicate sync item identifier: ' + kind, '같은 ID를 쓰는 항목이 또 있어요.'); }
+          rows[key] = { kind, id, data: item };
+        } catch (e) {
+          if (!held || !e.reason) throw e;
+          held.push({ kind, index, key, data: item, reason: e.reason });
+        }
+      });
     }
+    // 앞의 보류 항목과 ID가 같은 정상 항목이 뒤에 있으면 그 정상 항목이 그 키를 씁니다.
+    if (held) for (const entry of held) if (entry.key && own(rows, entry.key)) entry.key = null;
     return rows;
+  }
+  function checkHeld(list) {
+    if (!Array.isArray(list) || list.length > 100000 || list.some(entry => !object(entry) || !KINDS.includes(entry.kind) ||
+        !Number.isSafeInteger(entry.index) || entry.index < 0 || typeof entry.reason !== 'string' || entry.reason.length > 200 ||
+        !own(entry, 'data') || (entry.key !== null && (typeof entry.key !== 'string' || entry.key.length > 2048 || !entry.key.startsWith(JSON.stringify([entry.kind]).slice(0, -1) + ',')))))
+      throw new Error('Invalid held sync items');
+  }
+  // 보류 항목을 원래 자리에 다시 끼워 넣습니다. 가린 키의 이전 내용은 빼요.
+  function withHeld(out, rows, held) {
+    const hidden = new Set(held.map(entry => entry.key).filter(Boolean));
+    for (const kind of KINDS) out[kind] = [];
+    for (const [key, row] of Object.entries(rows)) if (!hidden.has(key)) out[row.kind].push(clone(row.data));
+    for (const entry of [...held].sort((a, b) => a.index - b.index))
+      out[entry.kind].splice(Math.min(entry.index, out[entry.kind].length), 0, clone(entry.data));
+    return out;
   }
   function checkOperation(op) {
     if (!object(op) || !UUID.test(op.opId) || !revision(op.baseRevision)) throw new Error('Invalid sync operation');
@@ -166,6 +198,9 @@
         state.quotaHeld.some(key => typeof key !== 'string' || key.length > 2048)))
       throw new Error('Invalid saved quota hold');
     if (state.quotaUsage !== undefined && !validUsage(state.quotaUsage)) throw new Error('Invalid saved quota usage');
+    if (state.invalid !== undefined) {
+      try { checkHeld(state.invalid); } catch { throw new Error('Invalid saved held items'); }
+    }
     if (state.categoryImportChecked !== undefined && typeof state.categoryImportChecked !== 'boolean')
       throw new Error('Invalid initial category state');
     if (state.categoryImport) {
@@ -246,7 +281,9 @@
     return staged;
   }
   function stage(input, data) {
-    const state = validateState(input), next = extract(data);
+    const state = validateState(input), held = [], next = extract(data, held);
+    // 보류한 항목은 서버 쪽 마지막 정상본을 그대로 둡니다. 바꾸거나 지우는 요청을 만들지 않아요.
+    for (const entry of held) if (entry.key && own(state.local, entry.key)) next[entry.key] = state.local[entry.key];
     const flightKeys = new Set((state.inFlight?.ops || []).map(op => keyOf(op.kind, op.id)));
     if (state.categoryImport) for (const id of factoryIds) flightKeys.add(keyOf('categories', id));
     for (const op of state.categoryImport?.replay || []) flightKeys.add(keyOf(op.kind, op.id));
@@ -261,6 +298,7 @@
       if (state.quotaHeld) state.quotaHeld = state.quotaHeld.filter(held => held !== key);
     }
     state.local = next;
+    if (held.length) state.invalid = held; else delete state.invalid;
     return state;
   }
   function prepare(input, { limit = 100 } = {}) {
@@ -407,10 +445,15 @@
     return state;
   }
   function materialize(input, localData = {}) {
-    const state = validateState(input), out = clone(localData);
-    for (const kind of KINDS) out[kind] = [];
-    for (const row of Object.values(state.local)) out[row.kind].push(clone(row.data));
-    return out;
+    const state = validateState(input);
+    return withHeld(clone(localData), state.local, state.invalid || []);
+  }
+  // 이 PC에만 보류 중인 항목과 그 이유(설정 화면 표시용)
+  function heldItems(input) {
+    const state = validateState(input);
+    return (state.invalid || []).map(({ kind, data, reason }) => ({
+      kind, label: String((object(data) && (data.title || data.name || data.date)) || '이름 없음').slice(0, 64), reason,
+    }));
   }
   function pendingCount(input) {
     const state = validateState(input);
@@ -431,7 +474,8 @@
     };
   }
   function mergeVisible(baseData, remoteData, localData) {
-    const base = extract(baseData), remote = extract(remoteData), local = extract(localData);
+    const localHeld = [];
+    const base = extract(baseData, []), remote = extract(remoteData, []), local = extract(localData, localHeld);
     const merged = { ...remote }, missing = Symbol('missing');
     function mergeValue(before, received, current) {
       if (equal(current, before)) return received;
@@ -455,10 +499,9 @@
         merged[key] = { kind: row.kind, id: row.id, data: mergeValue(before, remote[key]?.data ?? null, current) };
       }
     }
-    const out = clone(localData);
-    for (const kind of KINDS) out[kind] = [];
-    for (const row of Object.values(merged)) out[row.kind].push(clone(row.data));
-    return out;
+    // 이 PC에 보류 중인 항목은 지금 화면의 내용을 그대로 둡니다.
+    for (const entry of localHeld) if (entry.key) delete merged[entry.key];
+    return withHeld(clone(localData), merged, localHeld.map(entry => ({ ...entry, key: null })));
   }
-  return Object.freeze({ KINDS, defaultCategories, createState, validateState, stage, prepare, accept, materialize, pendingCount, pendingSummary, mergeVisible });
+  return Object.freeze({ KINDS, defaultCategories, createState, validateState, stage, prepare, accept, materialize, pendingCount, pendingSummary, heldItems, mergeVisible });
 });

@@ -147,11 +147,46 @@ test('Malformed receipts, duplicate acknowledgements and stale cursors leave the
   assert.throws(() => S.accept(prepared.state, { ...response, acks: [{ ...response.acks[0], id: 'wrong' }] }));
   assert.deepEqual(prepared.state, before);
 });
-test('Duplicate identifiers and invalid record dates fail before mutating a journal', () => {
-  const state = fresh();
-  assert.throws(() => S.stage(state, data([todo('A'), todo('B')])));
-  assert.throws(() => S.stage(state, data([], { goalDays: [{ goalId: 'g', date: '2026-02-30', status: 'missed' }] })));
-  assert.equal(S.pendingCount(state), 0);
+// 0.1.7부터: 문제 있는 항목 하나가 동기화 전체를 멈추지 않도록, 그 항목만 이 PC에 보류합니다.
+test('Duplicate identifiers and invalid record dates are held on this PC instead of stopping the journal', () => {
+  const state = fresh(), before = copy(state);
+  const dup = S.stage(state, data([todo('A'), todo('B')]));
+  assert.equal(S.pendingCount(dup), 1);
+  assert.deepEqual(S.heldItems(dup), [{ kind: 'todos', label: 'B', reason: '같은 ID를 쓰는 항목이 또 있어요.' }]);
+  const day = S.stage(state, data([], { goalDays: [{ goalId: 'g', date: '2026-02-30', status: 'missed' }] }));
+  assert.equal(S.pendingCount(day), 0);
+  assert.deepEqual(S.heldItems(day).map(i => i.reason), ['날짜가 올바르지 않아요.']);
+  assert.deepEqual(state, before, 'staging never mutates its input');
+});
+const backwards = { id: 'e-back', title: 'Backwards meeting', start: '2026-11-13T10:00', end: '2026-11-13T09:00', timeType: 'range', allDay: false };
+test('An event ending before it starts is held on this PC while the other items keep syncing', () => {
+  const server = new Server(), input = data([todo('Good')], { events: [backwards] });
+  let state = fresh(input);
+  assert.equal(S.pendingCount(state), 1);
+  assert.deepEqual(S.heldItems(state), [{ kind: 'events', label: 'Backwards meeting', reason: '끝나는 시각이 시작보다 빨라요.' }]);
+  state = exchange(server, state);
+  assert.deepEqual([...server.profile(account).rows.values()].map(r => r.id), ['task-1']);
+  assert.deepEqual(S.materialize(state, input), input, 'the held event stays on this PC unchanged');
+  const fixed = data([todo('Good')], { events: [{ ...backwards, end: '2026-11-13T11:00' }] });
+  state = S.stage(state, fixed);
+  assert.deepEqual(S.heldItems(state), []);
+  state = exchange(server, state);
+  assert.equal(server.profile(account).rows.get(JSON.stringify(['events', 'e-back'])).data.end, '2026-11-13T11:00');
+  assert.deepEqual(S.materialize(state, fixed), fixed);
+});
+test('A synced event edited into an invalid range is neither sent nor deleted from the server', () => {
+  const server = new Server(), good = { ...backwards, end: '2026-11-13T11:00' };
+  let state = exchange(server, fresh(data([], { events: [good, { ...good, id: 'e-2', title: 'Other' }] })));
+  const local = data([], { events: [backwards, { ...good, id: 'e-2', title: 'Other' }] });
+  state = S.stage(state, local);
+  assert.equal(S.pendingCount(state), 0, 'no delete or edit is queued for the held event');
+  state = exchange(server, state);
+  assert.equal(server.profile(account).rows.get(JSON.stringify(['events', 'e-back'])).data.end, '2026-11-13T11:00');
+  assert.deepEqual(S.materialize(state, local), local, 'order and the local version are kept');
+  const restarted = S.validateState(copy(state));
+  assert.deepEqual(S.materialize(restarted, local), local);
+  assert.equal(S.mergeVisible(local, local, local).events[0].end, '2026-11-13T09:00', 'the screen merge tolerates the held item');
+  assert.throws(() => S.validateState({ ...copy(state), invalid: { x: { kind: 'nope', data: {}, reason: '', index: 0 } } }), /Invalid/);
 });
 test('A large local edit survives a remote change, restart and shortening, preserving the conflict', () => {
   const server = new Server();

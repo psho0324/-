@@ -2648,6 +2648,15 @@
         });
       }
     }
+    // 검사에 걸려 이 PC에만 보류한 항목이 새로 생기면 알려 줍니다. 자세한 이유는 설정 화면에 있어요.
+    document.addEventListener('planner:sync-held', (e) => {
+      const items = Array.isArray(e.detail?.items) ? e.detail.items : [];
+      if (!items.length) return;
+      const kinds = { events: '일정', todos: '할 일', projects: '목표', categories: '카테고리', goalRecords: '실천 기록', goalDays: '실천일' };
+      const first = items[0];
+      toast(`${kinds[first.kind] || '항목'} ‘${first.label}’${items.length > 1 ? ` 외 ${items.length - 1}건` : ''}은 동기화하지 못해 이 PC에만 두었어요. ${first.reason} 다른 항목은 계속 동기화해요.`,
+        { label: '자세히', run: () => goPage('settings') }, 12000);
+    });
     // 계정 동기화는 native 저장 후 조용히 반영합니다. IPC 이후의 로컬 변경도 보존해요.
     if (typeof window.storage?.onSyncedChange === 'function') {
       window.storage.onSyncedChange(({ data: next, baseData, reason }) => {

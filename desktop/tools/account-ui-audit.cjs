@@ -217,6 +217,19 @@ async function scenario(name, options, run) {
     await page.evaluate(state => window.__emitAccount(state), connected);
     assert(await page.locator('#account-quota').isHidden());
   });
+  await scenario('Settings name a held item and its reason while the rest keeps syncing', { state: connected }, async page => {
+    const label = '연습 회의 <b>2</b>';
+    await page.evaluate(state => window.__emitAccount(state), {
+      ...connected, sync: { ...connected.sync, status: 'held', invalidItems: [{ kind: 'events', label, reason: '끝나는 시각이 시작보다 빨라요.' }] },
+    });
+    assert.match(await page.locator('#account-status').innerText(), /확인이 필요한 항목/);
+    const note = await page.locator('#account-invalid').innerText();
+    assert(note.includes('일정 ‘' + label + '’')); assert.match(note, /끝나는 시각이 시작보다 빨라요/); assert.match(note, /다른 항목은 계속 동기화/);
+    assert.equal(await page.locator('#account-invalid b').count(), 0);
+    assert.match(await page.locator('#toast').innerText(), /동기화하지 못해 이 PC에만 두었어요/);
+    await page.evaluate(state => window.__emitAccount(state), connected);
+    assert(await page.locator('#account-invalid').isHidden());
+  });
   await scenario('Expired login leaves local tasks usable and does not request a fresh import', { state: { ...connected, auth: { ...connected.auth, authenticated: false, needsLogin: true } } }, async page => {
     assert.match(await page.locator('#account-status').innerText(), /다시 로그인/);
     assert(await page.locator('#account-login').isVisible());
