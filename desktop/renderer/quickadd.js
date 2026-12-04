@@ -506,7 +506,8 @@
       if ((g = grab(new RegExp(`(^|\\s)(다다음|다음)\\s*주${SUF}`)))) return fixed(g, addDays(today, g[2] === '다음' ? 7 : 14));
       if ((g = grab(/([일월화수목금토])\s*요일/))) { const dow = DOW.indexOf(g[1]); return { mark: g.mark, type: 'dow', at: (floor) => nextDow(dow, floor) }; }
       if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})[/.](\\d{1,2})(?!\\s*[시분\\d:])${SUF}`)))) { const mo = +g[2], d = +g[3]; return { mark: g.mark, type: 'md', at: (floor) => nextMD(mo, d, floor) }; }
-      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})\\s*일${SUF}`)))) { const day = +g[2]; return { mark: g.mark, type: 'day', at: (floor) => nextDay(day, floor) }; }
+      // "1일 1커밋"·"1일 2식"처럼 바로 뒤에 숫자가 오면 날짜가 아니라 제목입니다(시각은 이미 빼고 읽음).
+      if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})\\s*일(?!\\s*\\d)${SUF}`)))) { const day = +g[2]; return { mark: g.mark, type: 'day', at: (floor) => nextDay(day, floor) }; }
       return null;
     };
     let date = null;

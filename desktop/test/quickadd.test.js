@@ -483,4 +483,14 @@ tr('3개월마다 말일 정산', { title: '정산', date: '2026-11-30', repeat:
 tr('매달 15일 월세', { repeatLastDay: undefined, repeatWeekdays: undefined }); // 다른 반복에는 새 칸을 넣지 않음
 t('다음달 말일 카드값', { kind: 'todo', date: '2026-12-31', repeat: 'none', title: '카드값' }); // 반복 없는 말일은 그대로 하루
 blocked('매달 말 정산', '기간으로 반복');                                           // 매달 말(하순)은 기간이라 그대로 막음
+// ---- 통합 R5: "N일" 바로 뒤에 숫자가 오면 날짜가 아니라 제목의 일부 (기준일 2026-11-04 수)
+t('1일 1커밋 챌린지', { kind: 'todo', title: '1일 1커밋 챌린지', date: null, start: null, warning: undefined });
+t('1일 2식 식단', { kind: 'todo', title: '1일 2식 식단', date: null, start: null, warning: undefined });
+t('내일 1일 1커밋 챌린지', { kind: 'todo', date: '2026-11-05', title: '1일 1커밋 챌린지' });
+t('3일 2잔 물 마시기', { title: '3일 2잔 물 마시기', date: null });
+t('15일 1커밋 정리', { kind: 'todo', title: '15일 1커밋 정리', date: null });      // 며칠이든 바로 뒤가 숫자면 같음
+// 숫자가 아닌 말이 오거나, 뒤의 숫자가 시각이면 지금처럼 날짜
+t('20일 3시 치과', { kind: 'event', start: '2026-11-20T15:00', title: '치과' });
+t('20일 14:30 면접', { kind: 'event', start: '2026-11-20T14:30', title: '면접' });
+t('20일 장보기', { kind: 'todo', date: '2026-11-20', title: '장보기' });
 console.log(`\n${n} passed`);
