@@ -147,9 +147,14 @@ async function scenario(name, fixture, run, native = false) {
     const weekend = await page.locator('#quickPreview').textContent();
     assert(weekend.includes('12/5') && weekend.includes('12/6') && weekend.includes('종일'), 'Weekend not read as Sat–Sun: ' + weekend);
     assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'A read weekend must not warn');
+    // 월초 = 1~10일(이미 시작했으면 오늘부터). 연초는 기준이 애매해 경고만 합니다.
     await page.locator('#quickInput').fill('월초 Synthetic groceries');
+    const monthStart = await page.locator('#quickPreview').textContent();
+    assert(monthStart.includes('12/2') && monthStart.includes('12/10') && monthStart.includes('종일'), '월초 not read as the 1st-10th: ' + monthStart);
+    assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'A read 월초 must not warn');
+    await page.locator('#quickInput').fill('연초 Synthetic groceries');
     assert(!(await page.locator('#quickOk').isDisabled()), 'An unread word must warn, not block');
-    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “월초”. 날짜를 확인해 주세요.');
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.');
   });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
