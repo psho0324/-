@@ -92,7 +92,10 @@
     return { name: list.map((x) => x.name).join('·'), sub: list.every((x) => x.sub) };
   }
 
-  const api = { info, name: (k) => (info(k) || {}).name || null, isHoliday: (k) => !!info(k), key, LUNAR_YEARS: Object.keys(LUNAR).map(Number) };
+  // 음력 명절의 양력 날짜(YYYY-MM-DD). which: 'seol' | 'buddha' | 'chuseok'. 표에 없는 해는 null.
+  const lunar = (year, which) => (LUNAR[year] && LUNAR[year][which]) || null;
+
+  const api = { info, name: (k) => (info(k) || {}).name || null, isHoliday: (k) => !!info(k), key, lunar, LUNAR_YEARS: Object.keys(LUNAR).map(Number) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holidays = api;
 })(typeof window !== 'undefined' ? window : globalThis);

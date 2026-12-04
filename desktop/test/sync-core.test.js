@@ -428,4 +428,29 @@ test('Malformed quota acknowledgements are rejected', () => {
   assert.throws(() => S.accept(prepared.state, bad), /Invalid operation acknowledgement/);
   assert.throws(() => S.validateState({ ...copy(prepared.state), quotaHeld: [7] }), /Invalid/);
 });
+// 0.1.7 반복: repeat 값은 다섯 가지 그대로 두고 새 칸(repeatWeekdays·repeatLastDay, 할 일의 repeat·doneOn)만 더합니다.
+const repeatTasks = [
+  { id: 'rt-week', title: 'Synthetic stretch', done: false, due: '2026-11-02', repeat: 'weekly', repeatInterval: 1, repeatUntil: '2026-12-31',
+    repeatWeekdays: [1, 3, 5], doneOn: { '2026-11-02': Date.UTC(2026, 10, 2) } },
+  { id: 'rt-month', title: 'Synthetic card bill', done: false, due: '2026-11-30', repeat: 'monthly', repeatInterval: 1, repeatUntil: null, repeatLastDay: true, doneOn: {} },
+];
+const repeatEvents = [
+  { id: 're-week', title: 'Synthetic wake', allDay: false, timeType: 'point', start: '2026-11-04T07:00', end: '2026-11-04T07:00',
+    repeat: 'weekly', repeatInterval: 1, repeatUntil: null, repeatWeekdays: [1, 2, 3, 4, 5], exceptions: [], doneOn: {} },
+  { id: 're-month', title: 'Synthetic rent', allDay: true, timeType: 'allDay', start: '2026-11-30', end: '2026-11-30',
+    repeat: 'monthly', repeatInterval: 1, repeatUntil: null, repeatLastDay: true, exceptions: [], doneOn: {} },
+];
+test('0.1.7 repeat fields on tasks and events pass the sync check and reach another device unchanged', () => {
+  const server = new Server();
+  const state = exchange(server, fresh(data(repeatTasks, { events: repeatEvents })));
+  assert.equal(S.pendingCount(state), 0);
+  const second = exchange(server, fresh(data()));
+  assert.deepEqual(visible(second).todos, repeatTasks);
+  assert.deepEqual(visible(second).events, repeatEvents);
+  // 새 반복 종류 값은 0.1.6과 서버가 거절하므로 쓰지 않습니다(여러 요일·말일을 새 칸에 두는 이유).
+  // 그런 항목은 이 PC에 보류되고 서버로 보내지지 않습니다.
+  const held = S.stage(state, data(repeatTasks, { events: [{ ...repeatEvents[0], repeat: 'weekdays' }, repeatEvents[1]] }));
+  assert.deepEqual(S.heldItems(held).map(i => [i.kind, i.label]), [['events', 'Synthetic wake']]);
+  assert.equal(S.pendingCount(held), 0);
+});
 console.log(passed + ' offline sync core checks passed');

@@ -8,7 +8,7 @@
   window.addEventListener('error', (e) => reportScreenError('screen', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => reportScreenError('promise', e.reason));
 
-  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, moveOccurrenceKeys } = window.Recurrence;
+  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, repeatWeekdays, moveOccurrenceKeys } = window.Recurrence;
   const $ = (sel, root = document) => root.querySelector(sel);
 
   const COLORS = ['#3b82f6', '#ef4444', '#22a06b', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
@@ -336,7 +336,7 @@
 
     document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === state.page));
     // 할 일 탭에서 처리할 것 = 안 끝난 할 일(밀린 것 포함) + 밀린 일정
-    const openTodos = data.todos.filter((t) => !t.done && passTodo(t)).length
+    const openTodos = data.todos.filter((t) => todoOpenToday(t, fmtDate(new Date())) && passTodo(t)).length
       + collectLate(false).filter((x) => x.o).length;
     const activeGoals = data.projects.filter((p) => p.status !== 'done' && passProject(p)).length;
     $('#navTodoCount').textContent = openTodos ? String(openTodos) : '';
@@ -386,7 +386,30 @@
     const today = startOfDay(new Date());
     return { today, todayKey: fmtDate(today), since: data.settings.taskTrackingSince || fmtDate(today) };
   }
-  const isLateTodo = (t, todayKey) => !t.done && !!t.due && t.due < todayKey;
+  // 반복 할 일: due가 첫 회 날짜이고, 회차마다 doneOn[날짜]에 완료를 기록합니다(일정과 같은 방식, 반복 종류 값도 같음).
+  // 0.1.6은 반복 칸을 몰라 due 하루짜리 할 일로 보여 줍니다. 반복 할 일은 밀린 할 일에 쌓이지 않습니다.
+  const TODO_REPEATS = ['daily', 'weekly', 'monthly', 'yearly'];
+  const isRepeatingTodo = (t) => TODO_REPEATS.includes(t.repeat) && typeof t.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.due);
+  const todoSeries = (t) => ({ id: t.id, start: t.due, end: t.due, allDay: true, repeat: t.repeat, repeatInterval: t.repeatInterval,
+    repeatUntil: t.repeatUntil || null, repeatWeekdays: t.repeatWeekdays, repeatLastDay: t.repeatLastDay,
+    exceptions: Array.isArray(t.exceptions) ? t.exceptions : [] });
+  function todoDates(t, from, to) { // [from, to) 안의 회차 날짜
+    if (!isRepeatingTodo(t)) return [];
+    try { return occurrencesInRange(todoSeries(t), from, to).map((o) => fmtDate(o.start)); } catch { return []; }
+  }
+  const todoOccursOn = (t, key) => todoDates(t, parseLocal(key), addDays(parseLocal(key), 1)).includes(key);
+  const isTodoDoneOn = (t, key) => (isRepeatingTodo(t) ? !!(isObj(t.doneOn) && t.doneOn[key]) : !!t.done);
+  function setTodoDoneOn(t, key, done) {
+    if (!isRepeatingTodo(t)) return setTodoDone(t, done);
+    if (!isObj(t.doneOn)) t.doneOn = {};
+    if (done) t.doneOn[key] = Date.now();
+    else delete t.doneOn[key];
+  }
+  // 오늘 처리할 것이 남았는지: 반복 할 일은 오늘 회차가 있고 아직 안 했을 때만
+  const todoOpenToday = (t, todayKey) => (isRepeatingTodo(t) ? todoOccursOn(t, todayKey) && !isTodoDoneOn(t, todayKey) : !t.done);
+  const nextTodoDate = (t, fromKey) => todoDates(t, parseLocal(fromKey), addDays(parseLocal(fromKey), 400))[0] || null;
+  const todoSeriesEnded = (t, todayKey) => isRepeatingTodo(t) && !nextTodoDate(t, todayKey);
+  const isLateTodo = (t, todayKey) => !t.done && !!t.due && t.due < todayKey && !isRepeatingTodo(t);
   function isLateOcc(o, info = backlogInfo()) {
     return !isRepeating(o.ev) && o.start < info.today && o.end <= info.today && fmtDate(o.start) >= info.since && !isOccDone(o.ev, o);
   }
@@ -463,8 +486,12 @@
   const isPoint = ev => !ev.allDay && ev.timeType === 'point';
   const occurrenceTime = o => isPoint(o.ev) ? `${hhmm(o.start)} · 시각만` : `${hhmm(o.start)} – ${fmtDate(o.end) !== fmtDate(o.start) ? shortDate(fmtDate(o.end)) + ' ' : ''}${hhmm(o.end)}`;
   const cmpOcc = (a, b) => (isAllDayLike(b) - isAllDayLike(a)) || a.start - b.start;
-  const todosForDay = (day) =>
-    data.todos.filter((t) => t.due === fmtDate(day) && passTodo(t) && !isLateTodo(t, fmtDate(new Date()))).sort((a, b) => a.done - b.done);
+  const todosForDay = (day) => {
+    const key = fmtDate(day);
+    const todayKey = fmtDate(new Date());
+    return data.todos.filter((t) => passTodo(t) && (isRepeatingTodo(t) ? todoOccursOn(t, key) : t.due === key && !isLateTodo(t, todayKey)))
+      .sort((a, b) => isTodoDoneOn(a, key) - isTodoDoneOn(b, key));
+  };
   const projectsForDay = (day) =>
     data.projects.filter((p) => p.due === fmtDate(day) && p.status !== 'done' && passProject(p));
 
@@ -652,18 +679,20 @@
     return el;
   }
 
-  function todoChip(t, day) {
+  function todoChip(t, day, key = day ? fmtDate(day) : t.due) {
+    const repeating = isRepeatingTodo(t);
+    const done = repeating ? isTodoDoneOn(t, key) : !!t.done;
     const el = h('div', {
-      class: 'chip todo' + (t.done ? ' done' : ''),
+      class: 'chip todo' + (done ? ' done' : ''),
       title: t.title,
       onclick: (e) => {
         e.stopPropagation();
-        openTodoDialog(t);
+        openTodoDialog(t, repeating ? { occDate: key } : {});
       },
-    }, `${t.done ? '☑' : '☐'} ${t.title}`);
+    }, `${done ? '☑' : '☐'} ${repeating ? '↻ ' : ''}${t.title}`);
     const c = catById(todoCatId(t));
     if (c) el.style.setProperty('--c', c.color);
-    if (day) makeDraggable(el, { kind: 'td', id: t.id, from: fmtDate(day) });
+    if (day && !repeating) makeDraggable(el, { kind: 'td', id: t.id, from: fmtDate(day) });
     return el;
   }
 
@@ -725,7 +754,7 @@
     const items = [
       ...dayOccs(occs, selDay).sort(cmpOcc).map((o) => eventChip(o, selDay)),
       ...projectsForDay(selDay).map((p) => projectChip(p)),
-      ...todosForDay(selDay).map((t) => todoChip(t, null)),
+      ...todosForDay(selDay).map((t) => todoChip(t, null, fmtDate(selDay))),
     ];
     const selHol = holiday(selDay);
     root.append(h('div', { class: 'agenda' },
@@ -950,8 +979,10 @@
     const todayKeyL = fmtDate(new Date());
     const visible = data.todos.filter(passTodo);
     let todos = visible.slice();
-    if (state.todoFilter === 'active') todos = todos.filter((t) => !t.done);
-    if (state.todoFilter === 'done') todos = todos.filter((t) => t.done);
+    // 반복 할 일은 반복이 끝나기 전까지 '진행 중', 끝나면 '완료'에 둡니다.
+    const finished = (t) => (isRepeatingTodo(t) ? todoSeriesEnded(t, todayKeyL) : !!t.done);
+    if (state.todoFilter === 'active') todos = todos.filter((t) => !finished(t));
+    if (state.todoFilter === 'done') todos = todos.filter(finished);
     todos.sort(cmpTodo);
 
     const todayKey = fmtDate(new Date());
@@ -964,30 +995,37 @@
     }
     for (const t of todos) {
       let badge = null;
-      if (t.due) {
+      const repeating = isRepeatingTodo(t);
+      if (repeating) {
+        // 반복 할 일: 다음 회차를 보여 주고, 체크는 오늘 회차에만 합니다.
+        const next = nextTodoDate(t, todayKey);
+        badge = h('span', { class: 'badge' + (next === todayKey ? ' today' : ''), text: '↻ ' + (next === todayKey ? '오늘' : next ? shortDate(next) : '끝남') });
+      } else if (t.due) {
         const cls = !t.done && t.due < todayKey ? ' overdue' : t.due === todayKey ? ' today' : '';
         badge = h('span', { class: 'badge' + cls, text: t.due === todayKey ? '오늘' : shortDate(t.due) });
       }
-      const box = h('input', { type: 'checkbox', 'aria-label': '완료' });
-      box.checked = !!t.done;
+      const box = h('input', { type: 'checkbox', 'aria-label': repeating ? '오늘 회차 완료' : '완료' });
+      const today = repeating && todoOccursOn(t, todayKey);
+      box.checked = repeating ? today && isTodoDoneOn(t, todayKey) : !!t.done;
+      if (repeating && !today) { box.disabled = true; box.title = '오늘은 반복하는 날이 아니에요'; }
       box.addEventListener('change', () => {
-        setTodoDone(t, box.checked);
+        setTodoDoneOn(t, todayKey, box.checked);
         save();
         render();
       });
       const cat = catById(todoCatId(t));
       const proj = projById(t.projectId);
       const sub = [proj ? proj.title : null, cat ? catName(cat) : null].filter(Boolean).join(' · ');
-      list.append(h('div', { class: 'todo' + (t.done ? ' done' : '') },
+      list.append(h('div', { class: 'todo' + (box.checked ? ' done' : '') },
         box,
         h('span', { class: 'priority-label p' + (t.priority ?? 1), text: '우선순위: ' + ['낮음', '보통', '높음'][t.priority ?? 1] }),
         h('span', { class: 'todo-main' },
-          h('span', { class: 'todo-title', text: t.title, onclick: () => openTodoDialog(t) }),
+          h('span', { class: 'todo-title', text: (repeating ? '↻ ' : '') + t.title, onclick: () => openTodoDialog(t) }),
           sub ? h('span', { class: 'todo-sub' },
             cat ? h('span', { class: 'dot', style: { background: cat.color } }) : null, sub) : null),
         badge));
     }
-    $('#todoCount').textContent = `남은 일 ${visible.filter((t) => !t.done).length}개`;
+    $('#todoCount').textContent = `남은 일 ${visible.filter((t) => todoOpenToday(t, todayKey)).length}개`;
     document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('active', b.dataset.filter === state.todoFilter));
   }
 
@@ -1460,7 +1498,10 @@
     // 점 표시: 일정 / 할 일(마감) / 목표일. 홈은 필터와 상관없이 전체를 봅니다.
     const info = backlogInfo();
     const occs = occurrencesForDays(days, true).map((o) => (isLateOcc(o, info) ? { ...o, late: true } : o));
-    const todoDays = new Set(data.todos.filter((t) => !t.done && t.due && t.due >= info.todayKey).map((t) => t.due));
+    const todoDays = new Set(data.todos.filter((t) => !isRepeatingTodo(t) && !t.done && t.due && t.due >= info.todayKey).map((t) => t.due));
+    for (const t of data.todos) {
+      for (const k of todoDates(t, days[0], addDays(days[days.length - 1], 1))) if (k >= info.todayKey && !isTodoDoneOn(t, k)) todoDays.add(k);
+    }
     const goalDays = new Set(data.projects.filter((p) => p.status !== 'done' && p.due).map((p) => p.due));
     const todayKey = fmtDate(new Date());
     const order = Array.from({ length: 7 }, (_, i) => (weekStart() + i) % 7);
@@ -1529,17 +1570,19 @@
   }
 
   function homeTodoRow(t, todayKey) {
+    const repeating = isRepeatingTodo(t);
+    const done = isTodoDoneOn(t, todayKey); // 반복 할 일은 오늘 회차의 완료
     const box = h('input', { type: 'checkbox', 'aria-label': '완료' });
-    box.checked = !!t.done;
-    box.addEventListener('change', () => { setTodoDone(t, box.checked); save(); render(); });
+    box.checked = done;
+    box.addEventListener('change', () => { setTodoDoneOn(t, todayKey, box.checked); save(); render(); });
     const proj = projById(t.projectId);
-    const overdue = !t.done && t.due && t.due < todayKey;
+    const overdue = isLateTodo(t, todayKey);
     const late = overdue ? Math.round((parseLocal(todayKey) - parseLocal(t.due)) / DAY_MS) : 0;
-    return h('div', { class: 'todo' + (t.done ? ' done' : '') },
+    return h('div', { class: 'todo' + (done ? ' done' : '') },
       box,
       h('span', { class: 'priority-label p' + (t.priority ?? 1), text: '우선순위: ' + ['낮음', '보통', '높음'][t.priority ?? 1] }),
       h('span', { class: 'todo-main' },
-        h('span', { class: 'todo-title', text: t.title, onclick: () => openTodoDialog(t) }),
+        h('span', { class: 'todo-title', text: (repeating ? '↻ ' : '') + t.title, onclick: () => openTodoDialog(t, repeating ? { occDate: todayKey } : {}) }),
         proj ? h('span', { class: 'todo-sub', text: proj.title }) : null),
       overdue ? h('span', { class: 'badge overdue', text: `${late}일 지남` }) : null);
   }
@@ -1558,7 +1601,7 @@
 
     // 홈은 필터와 상관없이 전체를 봅니다.
     const todayOccs = dayOccs(occurrencesForDays([today], true), today);
-    const todayTodos = data.todos.filter((t) => t.due === todayKey);
+    const todayTodos = data.todos.filter((t) => (isRepeatingTodo(t) ? todoOccursOn(t, todayKey) : t.due === todayKey));
 
     // 밀린 할 일 = 기한 지난 할 일 + 지난 일정(반복 일정 제외). 체크하거나 옮기거나 지우기 전까지 남아요.
     const lateItems = collectLate(true);
@@ -1566,7 +1609,7 @@
     // 오늘: 할 일 + 일정을 한 목록에 (끝낸 것은 아래로)
     const todayItems = [
       ...todayOccs.map((o) => ({ o, done: isOccDone(o.ev, o), order: isAllDayLike(o) ? 1 : 0, at: +o.start })),
-      ...todayTodos.map((t) => ({ t, done: !!t.done, order: 2, at: 0 })),
+      ...todayTodos.map((t) => ({ t, done: isTodoDoneOn(t, todayKey), order: 2, at: 0 })),
     ].sort((a, b) => (a.done - b.done) || (a.order - b.order) || (a.at - b.at));
     const total = todayItems.length;
     const doneCount = todayItems.filter((x) => x.done).length;
@@ -1676,8 +1719,24 @@
       const d = r.date || fmtDate(new Date());
       return { ...r, kind: 'event', date: d, allDay: true, timeType: 'allDay', start: d, end: d };
     }
+    // 종일 반복 일정은 반복 할 일이 됩니다(첫 회차가 시작일). 시각이 있으면 일정으로만 만들어요.
     if (r.start && !r.allDay) return { ...r, invalid: true, error: '시간을 지정한 내용은 일정으로 저장해 주세요. 할 일로 바꾸려면 시각을 지워 주세요.' };
-    return { ...r, kind: 'todo', allDay: false, start: null, end: null }; // 날짜는 마감일로 유지
+    // 날짜는 마감일로 유지하고, 여러 날 일정이면 마지막 날이 마감일입니다.
+    return { ...r, kind: 'todo', date: r.allDay && r.end ? r.end : r.date, allDay: false, start: null, end: null };
+  }
+
+  // "매일 반복", "2주마다 금요일 반복 · 1/1(금)까지", "매주 월·수·금 반복", "매달 말일 반복" 같은 반복 설명
+  const weekdayListText = (list) => (list.join() === '1,2,3,4,5' ? '평일' : list.join() === '0,6' ? '주말' : list.map((d) => DOW[d]).join('·'));
+  function quickRepeatText(r, dateText) {
+    if (!r.repeat || r.repeat === 'none') return '';
+    const n = r.repeatInterval > 1 ? r.repeatInterval : 1;
+    const s = parseLocal(r.date);
+    const days = repeatWeekdays(r);
+    const what = r.repeat === 'daily' ? (n > 1 ? `${n}일마다` : '매일')
+      : r.repeat === 'weekly' ? `${n > 1 ? n + '주마다' : '매주'} ${days ? weekdayListText(days) : DOW[s.getDay()] + '요일'}`
+      : r.repeat === 'monthly' ? `${n > 1 ? n + '개월마다' : '매달'} ${r.repeatLastDay === true ? '말일' : s.getDate() + '일'}`
+      : `${n > 1 ? n + '년마다' : '매년'} ${s.getMonth() + 1}월 ${s.getDate()}일`;
+    return `${what} 반복${r.repeatUntil ? ` · ${dateText(r.repeatUntil)}까지` : ''}`;
   }
 
   function describeQuick(r) {
@@ -1690,9 +1749,14 @@
     const cat = r.categoryId ? catById(r.categoryId) : null;
     const parts = [];
     if (r.kind === 'event') {
-      if (r.allDay) parts.push(`${dateText(r.date)} 종일`);
+      if (r.allDay) parts.push(`${dateText(r.date)}${r.end && r.end !== r.date ? '–' + dateText(r.end) : ''} 종일`);
       else if (r.timeType === 'point') parts.push(`${dateText(r.date)} ${r.start.slice(11)} · 종료 없음`);
       else parts.push(`${dateText(r.date)} ${r.start.slice(11)}–${r.end.slice(0,10) !== r.start.slice(0,10) ? dateText(r.end.slice(0,10)) + ' ' : ''}${r.end.slice(11)}`);
+      const repeatText = quickRepeatText(r, dateText);
+      if (repeatText) parts.push(repeatText);
+    } else if (r.repeat && r.repeat !== 'none') {
+      // 반복 할 일: 첫 회차부터 날짜마다 체크
+      parts.push(`${dateText(r.date)}부터`, quickRepeatText(r, dateText));
     } else {
       parts.push(r.date ? `${dateText(r.date)}까지` : '마감일 없음');
     }
@@ -1711,6 +1775,7 @@
     if (r.empty) { box.append(h('span', { class: 'muted', text: '내용을 입력하면 어떻게 만들어질지 여기에 보여 드려요.' })); return; }
     const d = describeQuick(r);
     box.append(h('span', { class: 'qk ' + r.kind, text: d.kindLabel }), h('b', { text: r.title }), h('span', { class: 'muted', text: d.text }));
+    if (r.warning) box.append(h('span', { class: 'qk-warning', text: r.warning }));
   }
 
   function openQuickDialog() {
@@ -1727,17 +1792,25 @@
     const r = quickResult();
     if (r.empty || r.invalid) return;
     const snap = takeSnapshot();
+    const repeating = TODO_REPEATS.includes(r.repeat);
+    // 여러 요일·말일은 새 칸에만 적습니다. repeat 값은 기존 다섯 가지 그대로입니다.
+    const extra = {
+      ...(repeating && repeatWeekdays(r) ? { repeatWeekdays: repeatWeekdays(r) } : {}),
+      ...(repeating && r.repeat === 'monthly' && r.repeatLastDay === true ? { repeatLastDay: true } : {}),
+    };
     if (r.kind === 'event') {
       const cat = r.categoryId ? catById(r.categoryId) : null;
       data.events.push({
         id: uid(), title: r.title, memo: '', color: cat ? cat.color : COLORS[0], categoryId: r.categoryId || null,
-        allDay: r.allDay, timeType: r.timeType, start: r.start, end: r.end, repeat: 'none', repeatInterval: 1, repeatUntil: null,
-        exceptions: [], doneOn: {}, reminder: null,
+        allDay: r.allDay, timeType: r.timeType, start: r.start, end: r.end,
+        repeat: r.repeat || 'none', repeatInterval: r.repeatInterval > 1 ? r.repeatInterval : 1, repeatUntil: r.repeatUntil || null,
+        ...extra, exceptions: [], doneOn: {}, reminder: null,
       });
     } else {
       data.todos.push({
-        id: uid(), title: r.title, done: false, due: r.date, priority: r.priority, memo: '',
+        id: uid(), title: r.title, done: false, due: repeating ? r.date || fmtDate(new Date()) : r.date, priority: r.priority, memo: '',
         categoryId: r.categoryId || null, projectId: null, createdAt: Date.now(),
+        ...(repeating ? { repeat: r.repeat, repeatInterval: r.repeatInterval > 1 ? r.repeatInterval : 1, repeatUntil: r.repeatUntil || null, ...extra, doneOn: {} } : {}),
       });
     }
     save();
@@ -1766,6 +1839,12 @@
     const events = {};
     for (const t of data.todos) {
       if (t.done && typeof t.completedAt === 'number') { const k = fmtDate(new Date(t.completedAt)); todos[k] = (todos[k] || 0) + 1; }
+      // 반복 할 일은 회차마다 체크한 시각으로 셉니다.
+      for (const v of Object.values(isRepeatingTodo(t) && isObj(t.doneOn) ? t.doneOn : {})) {
+        if (typeof v !== 'number' || !Number.isFinite(v) || v <= 1e11) continue;
+        const k = fmtDate(new Date(v));
+        todos[k] = (todos[k] || 0) + 1;
+      }
     }
     for (const ev of data.events) {
       for (const v of Object.values(ev.doneOn || {})) {
@@ -1848,11 +1927,14 @@
 
     // 달성률: 오늘까지 처리했어야 하는 할 일 + 이미 끝난 일정 중 끝낸 비율
     const since = data.settings.taskTrackingSince || todayKey;
-    const dueTodos = data.todos.filter((t) => t.due && inRange(t.due) && t.due <= todayKey);
+    const dueTodos = data.todos.filter((t) => !isRepeatingTodo(t) && t.due && inRange(t.due) && t.due <= todayKey);
+    // 반복 할 일은 기록을 시작한 날부터 오늘까지의 회차를 하나씩 셉니다.
+    const dueTodoOccs = data.todos.flatMap((t) => todoDates(t, days[0], addDays(days[days.length - 1], 1))
+      .filter((k) => k >= since && k <= todayKey).map((k) => isTodoDoneOn(t, k)));
     const rangeOccs = occurrencesForDays(days, true).filter((o) => o.start >= days[0] && o.start < addDays(days[days.length - 1], 1));
     const dueOccs = rangeOccs.filter((o) => fmtDate(o.start) >= since && (o.end <= now || isOccDone(o.ev, o)));
-    const dueTotal = dueTodos.length + dueOccs.length;
-    const dueDone = dueTodos.filter((t) => t.done).length + dueOccs.filter((o) => isOccDone(o.ev, o)).length;
+    const dueTotal = dueTodos.length + dueTodoOccs.length + dueOccs.length;
+    const dueDone = dueTodos.filter((t) => t.done).length + dueTodoOccs.filter(Boolean).length + dueOccs.filter((o) => isOccDone(o.ev, o)).length;
     const rate = dueTotal ? Math.round((dueDone / dueTotal) * 100) : null;
 
     // 연속 달성일(오늘 아직 안 했으면 어제까지)
@@ -1991,6 +2073,15 @@
   let editing = { ev: null, occDate: null };
   let selectedColor = COLORS[0];
   const UNIT = { daily: '일', weekly: '주', monthly: '개월', yearly: '년' };
+  // 여러 요일 반복: 편집 창의 요일 칸(0=일~6=토)
+  const weekdayPicks = (box) => [...box.querySelectorAll('input:checked')].map((i) => Number(i.value)).sort((a, b) => a - b);
+  const setWeekdayPicks = (box, list) => box.querySelectorAll('input').forEach((i) => { i.checked = list.includes(Number(i.value)); });
+  // 시작 날짜가 고른 요일이 아니면 그 뒤 첫 고른 요일로 옮긴 날짜
+  const firstPickedDay = (dateKey, picks) => {
+    const d = parseLocal(dateKey);
+    for (let i = 0; i < 7; i++) if (picks.includes((d.getDay() + i) % 7)) return fmtDate(addDays(d, i));
+    return dateKey;
+  };
 
   function buildSwatches() {
     const box = $('#ev-colors');
@@ -2026,6 +2117,10 @@
     const repeating = rep !== 'none';
     $('#ev-repeat-extra').hidden = !repeating;
     $('#ev-interval-unit').textContent = UNIT[rep] || '일';
+    const startKey = $('#ev-start-date').value;
+    $('#ev-weekdays-row').hidden = rep !== 'weekly';
+    $('#ev-lastday-row').hidden = rep !== 'monthly';
+    $('#ev-weekdays-note').hidden = rep !== 'weekly' || !startKey || weekdayPicks($('#ev-weekdays')).includes(parseLocal(startKey).getDay());
 
     // 반복 일정은 끝나는 날짜 대신 "반복 종료일"을 쓰므로 종료 날짜는 시작일과 같게 고정
     if (repeating) $('#ev-end-date').value = $('#ev-start-date').value;
@@ -2098,6 +2193,8 @@
     $('#ev-end-date').value = ed;
     $('#ev-end-time').value = et;
     $('#ev-repeat').value = ev?.repeat || 'none';
+    setWeekdayPicks($('#ev-weekdays'), repeatWeekdays(ev) || (sd ? [parseLocal(sd).getDay()] : []));
+    $('#ev-lastday').checked = ev?.repeat === 'monthly' && ev.repeatLastDay === true;
     $('#ev-interval').value = ev?.repeatInterval || 1;
     $('#ev-until').value = ev?.repeatUntil || '';
     $('#ev-reminder').value = ev?.reminder == null ? '' : String(ev.reminder);
@@ -2130,7 +2227,14 @@
       editing.ev = latest;
     }
     const allDay = $('#ev-allday').checked;
-    const sd = $('#ev-start-date').value;
+    let sd = $('#ev-start-date').value;
+    // 여러 요일 반복: 시작 날짜는 고른 요일 중 첫 날로 맞춥니다(0.1.6은 시작 요일에만 보여 주므로 늘 고른 요일이어야 함).
+    const picks = $('#ev-repeat').value === 'weekly' ? weekdayPicks($('#ev-weekdays')) : null;
+    if (picks && !picks.length) return showError('#ev-error', '반복할 요일을 하나 이상 골라 주세요.');
+    if (picks && sd) sd = firstPickedDay(sd, picks);
+    // 매달 말일: 첫 회는 시작 날짜가 있는 달의 마지막 날(31일 반복으로 흉내 내지 않음)
+    const lastDay = $('#ev-repeat').value === 'monthly' && $('#ev-lastday').checked;
+    if (lastDay && sd) { const d = parseLocal(sd); sd = fmtDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
     // 반복 일정은 하루짜리 일정으로 저장 (끝나는 날짜는 "반복 종료일"이 정함)
     const point = !allDay && $('#ev-point').checked;
     const ed = point || $('#ev-repeat').value !== 'none' ? sd : ($('#ev-end-date').value || sd);
@@ -2158,7 +2262,12 @@
     if (repeat !== 'none') {
       const dur = parseLocal(end) - parseLocal(start) + (allDay ? DAY_MS : 0);
       const gap = Math.max(1, parseInt($('#ev-interval').value, 10) || 1);
-      const periodMs = { daily: 1, weekly: 7, monthly: 28, yearly: 365 }[repeat] * DAY_MS * gap;
+      let periodMs = { daily: 1, weekly: 7, monthly: 28, yearly: 365 }[repeat] * DAY_MS * gap;
+      // 여러 요일이면 가장 가까운 두 요일 사이가 회차 간격입니다(마지막 요일 → 다음 반복 주의 첫 요일 포함).
+      if (picks && picks.length > 1) {
+        const gaps = picks.slice(1).map((d, i) => d - picks[i]).concat(7 * gap - (picks[picks.length - 1] - picks[0]));
+        periodMs = Math.min(...gaps) * DAY_MS;
+      }
       if (dur > periodMs + 2 * 3600e3) {
         return showError('#ev-error',
           '일정 하나가 반복 간격보다 길어서 회차끼리 겹쳐요. "종료"는 일정 하나가 끝나는 시각이에요. 반복을 끝낼 날짜는 아래 "반복 종료일"에 입력해 주세요.');
@@ -2170,6 +2279,8 @@
 
     const rem = $('#ev-reminder').value;
     const obj = {
+      // 이 버전이 모르는 칸(새 버전이 더한 반복 정보 등)은 그대로 둡니다. 아는 칸만 아래에서 덮어씁니다.
+      ...(editing.ev || {}),
       id: editing.ev?.id || uid(),
       title: $('#ev-title').value.trim(),
       memo: $('#ev-memo').value,
@@ -2186,6 +2297,11 @@
       doneOn: { ...(editing.ev?.doneOn || {}) },
       reminder: rem === '' ? null : Number(rem),
     };
+    // 시작 요일 하나뿐이면 요일 칸 없이 예전과 같은 매주 반복으로 저장합니다(0.1.6과 완전히 같음).
+    if (picks && !(picks.length === 1 && picks[0] === parseLocal(sd).getDay())) obj.repeatWeekdays = picks;
+    else delete obj.repeatWeekdays;
+    if (lastDay) obj.repeatLastDay = true;
+    else delete obj.repeatLastDay;
 
     if (!$('#ev-done-row').hidden && editing.occDate && $('#ev-done').checked !== isDoneOn(obj, editing.occDate)) {
       setOccDone(obj, editing.occDate, $('#ev-done').checked);
@@ -2236,15 +2352,43 @@
   const tdDlg = $('#todoDialog');
   let editingTodo = null;
   let todoDraftBase = null;
+  let tdOccDate = null; // 반복 할 일에서 체크할 회차 날짜
 
-  function openTodoDialog(t = null) {
+  // 반복 할 일: 반복 칸을 보이고 숨기며, 완료 체크는 그 날 회차에 붙입니다.
+  function syncTodoForm() {
+    const rep = $('#td-repeat').value;
+    const repeating = rep !== 'none';
+    $('#td-repeat-extra').hidden = !repeating;
+    $('#td-interval-unit').textContent = UNIT[rep] || '일';
+    $('#td-weekdays-row').hidden = rep !== 'weekly';
+    $('#td-lastday-row').hidden = rep !== 'monthly';
+    $('#td-repeat-note').hidden = !repeating;
+    $('#td-due-lbl').textContent = repeating ? '시작일' : '마감일';
+    $('#td-due').setAttribute('aria-label', repeating ? '시작일' : '마감일');
+    const occ = repeating ? tdOccDate : null;
+    $('#td-done-row').hidden = repeating && !occ;
+    $('#td-done-label').textContent = occ ? `이 날 완료 (${shortDate(occ)})` : '완료';
+  }
+
+  function openTodoDialog(t = null, opts = {}) {
     editingTodo = t;
     todoDraftBase = draftSnapshot(t);
+    const repeating = !!t && isRepeatingTodo(t);
+    const todayKey = fmtDate(new Date());
+    tdOccDate = !repeating ? null
+      : opts.occDate && todoOccursOn(t, opts.occDate) ? opts.occDate
+        : todoOccursOn(t, todayKey) ? todayKey : null;
     $('#todoDialogTitle').textContent = t ? '할 일 편집' : '새 할 일';
     $('#td-title').value = t?.title || '';
     $('#td-due').value = t?.due || '';
     $('#td-prio').value = String(t?.priority ?? 1);
-    $('#td-done').checked = !!t?.done;
+    $('#td-repeat').value = repeating ? t.repeat : 'none';
+    $('#td-interval').value = repeating && t.repeatInterval > 0 ? t.repeatInterval : 1;
+    $('#td-until').value = repeating ? t.repeatUntil || '' : '';
+    setWeekdayPicks($('#td-weekdays'), (repeating && repeatWeekdays(t)) || (t?.due ? [parseLocal(t.due).getDay()] : []));
+    $('#td-lastday').checked = repeating && t.repeat === 'monthly' && t.repeatLastDay === true;
+    $('#td-done').checked = repeating ? !!tdOccDate && isTodoDoneOn(t, tdOccDate) : !!t?.done;
+    syncTodoForm();
     $('#td-memo').value = t?.memo || '';
     fillSelect($('#td-cat'), catOptions('미분류'));
     $('#td-cat').value = t ? (catById(t.categoryId) ? t.categoryId : '') : defaultCatForNew();
@@ -2270,15 +2414,46 @@
       $('#td-title').focus();
       return showError('#td-error', '할 일 제목을 입력해 주세요.');
     }
+    const repeat = $('#td-repeat').value;
+    const repeating = TODO_REPEATS.includes(repeat);
+    let due = $('#td-due').value || (repeating ? fmtDate(new Date()) : null);
+    let picks = null;
+    if (repeat === 'weekly') {
+      picks = weekdayPicks($('#td-weekdays'));
+      if (!picks.length) return showError('#td-error', '반복할 요일을 하나 이상 골라 주세요.');
+      due = firstPickedDay(due, picks);
+    }
+    const lastDay = repeat === 'monthly' && $('#td-lastday').checked;
+    if (lastDay) { const d = parseLocal(due); due = fmtDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
+    const until = repeating ? $('#td-until').value || null : null;
+    if (until && until < due) return showError('#td-error', '반복 종료일은 시작일보다 같거나 늦어야 해요.');
     const t = editingTodo || { id: uid(), createdAt: Date.now(), done: false, projectId: null };
+    const wasRepeating = isRepeatingTodo(t);
     Object.assign(t, {
       title,
-      due: $('#td-due').value || null,
+      due,
       priority: Number($('#td-prio').value),
       memo: $('#td-memo').value,
       categoryId: $('#td-cat').value || null
     });
-    if (!!t.done !== $('#td-done').checked) setTodoDone(t, $('#td-done').checked);
+    if (repeating) {
+      // repeat 값은 기존 다섯 가지 그대로, 여러 요일·말일은 새 칸에만 적습니다(0.1.6과 서버 검사 호환).
+      t.repeat = repeat;
+      t.repeatInterval = Math.min(99, Math.max(1, parseInt($('#td-interval').value, 10) || 1));
+      t.repeatUntil = until;
+      if (picks && !(picks.length === 1 && picks[0] === parseLocal(due).getDay())) t.repeatWeekdays = picks;
+      else delete t.repeatWeekdays;
+      if (lastDay) t.repeatLastDay = true;
+      else delete t.repeatLastDay;
+      if (!isObj(t.doneOn)) t.doneOn = {};
+      // 반복 할 일 자체는 완료 상태로 두지 않습니다(완료는 날짜마다).
+      if (t.done) setTodoDone(t, false);
+      const occ = tdOccDate && wasRepeating && todoOccursOn(t, tdOccDate) ? tdOccDate : null;
+      if (occ && isTodoDoneOn(t, occ) !== $('#td-done').checked) setTodoDoneOn(t, occ, $('#td-done').checked);
+    } else {
+      for (const k of ['repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'repeatLastDay']) delete t[k];
+      if (!!t.done !== $('#td-done').checked) setTodoDone(t, $('#td-done').checked);
+    }
     if (!editingTodo) {
       data.todos.push(t);
       state.todoQ = '';
@@ -2759,7 +2934,11 @@
     $('#ev-start-date').addEventListener('change', () => {
       const repeating = $('#ev-repeat').value !== 'none';
       if (repeating || $('#ev-end-date').value < $('#ev-start-date').value) $('#ev-end-date').value = $('#ev-start-date').value;
+      // 요일을 하나만(시작 요일) 골라 둔 상태면 새 시작 요일로 따라 바꿉니다. 여러 요일을 골랐으면 그대로 둡니다.
+      if ($('#ev-start-date').value && weekdayPicks($('#ev-weekdays')).length <= 1) setWeekdayPicks($('#ev-weekdays'), [parseLocal($('#ev-start-date').value).getDay()]);
+      syncEventForm();
     });
+    $('#ev-weekdays').addEventListener('change', syncEventForm);
     $('#eventForm').addEventListener('submit', (e) => { e.preventDefault(); saveEvent(); });
     $('#ev-cancel').addEventListener('click', () => evDlg.close());
     $('#ev-delete-one').addEventListener('click', () => deleteEvent(true));
@@ -2767,6 +2946,19 @@
 
     // 할 일 대화상자
     $('#todoForm').addEventListener('submit', (e) => { e.preventDefault(); saveTodo(); });
+    $('#td-repeat').addEventListener('change', () => {
+      // 반복 설정을 바꾸면 이 날 회차가 달라질 수 있어 완료 체크를 다시 맞춥니다.
+      const t = editingTodo;
+      const repeating = $('#td-repeat').value !== 'none';
+      if (!repeating) $('#td-done').checked = !!t?.done && !isRepeatingTodo(t);
+      else if (!t || !isRepeatingTodo(t)) { tdOccDate = null; $('#td-done').checked = false; }
+      syncTodoForm();
+    });
+    $('#td-due').addEventListener('change', () => {
+      const picks = weekdayPicks($('#td-weekdays'));
+      const key = $('#td-due').value;
+      if (key && picks.length <= 1) setWeekdayPicks($('#td-weekdays'), [parseLocal(key).getDay()]);
+    });
     $('#td-cancel').addEventListener('click', () => tdDlg.close());
     $('#td-delete').addEventListener('click', () => {
       const latest = freshDraftItem('todos', editingTodo, todoDraftBase, '#td-error');

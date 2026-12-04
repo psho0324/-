@@ -91,6 +91,28 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#eventForm button[type="submit"]').click();
     assert(await page.locator('.chip.done', {hasText:'Completed synthetic event'}).count());
   });
+  await scenario('Editing an event or a task keeps fields this version does not know', {
+    ...blank(), settings:{taskTrackingSince:'2099-01-01'},
+    events:[{id:'f1',title:'Synthetic future event',start:'2026-11-11T10:00',end:'2026-11-11T11:00',repeat:'weekly',repeatInterval:1,exceptions:[],
+      futureField:{note:'synthetic'},futureList:[2,4]}],
+    todos:[{id:'t1',title:'Synthetic future task',due:'2026-11-11',done:false,priority:1,futureField:{note:'synthetic'}}],
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T09:00:00+09:00'));
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    await page.locator('.chip', {hasText:'Synthetic future event'}).first().click();
+    await page.locator('#ev-title').fill('Synthetic future event edited');
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].title.endsWith('edited'));
+    const ev = (await saved()).events[0];
+    assert.deepEqual([ev.futureField, ev.futureList], [{note:'synthetic'}, [2,4]], 'Unknown event fields were dropped: ' + JSON.stringify(ev));
+    await page.locator('.chip', {hasText:'Synthetic future task'}).first().click();
+    await page.locator('#td-title').fill('Synthetic future task edited');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos[0].title.endsWith('edited'));
+    assert.deepEqual((await saved()).todos[0].futureField, {note:'synthetic'}, 'Unknown task fields were dropped');
+  });
   await scenario('Turning repeat off after deleting the first occurrence keeps the event in calendar and search', {
     // 지난 비반복 일정은 달력에 흐리게(밀린 일) 표시되므로 실행 날짜와 무관하도록 추적 시작일을 미래로 둡니다.
     ...blank(), settings:{taskTrackingSince:'2099-01-01'},
@@ -161,6 +183,90 @@ async function scenario(name, fixture, run, native = false) {
     await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).events || []).length === 1);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0].start), '2026-11-08');
   });
+  await scenario('Quick add saves repeats with an end date and reads 담주·금욜', blank(), async page => {
+    await page.clock.setFixedTime(new Date('2026-12-02T15:00:00+09:00')); // 수요일
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('오늘부터 1월1일까지 매일 7시에 Synthetic wake');
+    const preview = await page.locator('#quickPreview').textContent();
+    assert(preview.includes('매일 반복') && preview.includes('1/1'), 'Repeat missing from preview: ' + preview);
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).events || []).length === 1);
+    const ev = (await saved()).events[0];
+    assert.deepEqual([ev.title, ev.start, ev.repeat, ev.repeatInterval, ev.repeatUntil], ['Synthetic wake', '2026-12-02T07:00', 'daily', 1, '2027-01-01']);
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('담주 금욜까지 Synthetic report');
+    assert((await page.locator('#quickPreview').textContent()).includes('12/11'), 'Next-week Friday not read');
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).todos || []).some(t => t.title === 'Synthetic report'));
+    assert.equal((await saved()).todos.find(t => t.title === 'Synthetic report').due, '2026-12-11');
+    await page.locator('#quickOpen').click();
+    // 반복도 할 일로 만들 수 있지만(12/4 결정 3), 시각이 있는 반복은 할 일로 바꿀 수 없어요.
+    await page.locator('#quickInput').fill('매일 9시 Synthetic habit');
+    await page.locator('[data-qkind="todo"]').click();
+    assert(await page.locator('#quickOk').isDisabled(), 'A timed repeat was allowed as a task');
+    assert((await page.locator('#quickPreview').textContent()).includes('시간을 지정한'));
+    await page.locator('[data-qkind="auto"]').click();
+    await page.locator('#quickInput').fill('주말 Synthetic groceries');
+    const weekend = await page.locator('#quickPreview').textContent();
+    assert(weekend.includes('12/5') && weekend.includes('12/6') && weekend.includes('종일'), 'Weekend not read as Sat–Sun: ' + weekend);
+    assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'A read weekend must not warn');
+    // 월초 = 1~10일(이미 시작했으면 오늘부터). 연초는 기준이 애매해 경고만 합니다.
+    await page.locator('#quickInput').fill('월초 Synthetic groceries');
+    const monthStart = await page.locator('#quickPreview').textContent();
+    assert(monthStart.includes('12/2') && monthStart.includes('12/10') && monthStart.includes('종일'), '월초 not read as the 1st-10th: ' + monthStart);
+    assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'A read 월초 must not warn');
+    await page.locator('#quickInput').fill('연초 Synthetic groceries');
+    assert(!(await page.locator('#quickOk').isDisabled()), 'An unread word must warn, not block');
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.');
+  });
+  await scenario('Quick add makes untimed repeats repeating tasks and reads 월수금·평일마다·말일', blank(), async page => {
+    await page.clock.setFixedTime(new Date('2026-11-04T14:00:00+09:00')); // 수요일, 이번 달은 30일까지
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    const add = async (text, kind) => {
+      await page.locator('#quickOpen').click();
+      await page.locator('#quickInput').fill(text);
+      if (kind) await page.locator(`[data-qkind="${kind}"]`).click();
+      const preview = await page.locator('#quickPreview').textContent();
+      assert(!(await page.locator('#quickOk').isDisabled()), `"${text}" blocked: ${preview}`);
+      await page.locator('#quickOk').click();
+      const title = text.replace(/^.*Synthetic/, 'Synthetic');
+      await page.waitForFunction((t) => { const d = JSON.parse(localStorage.getItem('planner-data') || '{}');
+        return [...(d.todos || []), ...(d.events || [])].some((x) => x.title === t); }, title);
+      return preview;
+    };
+    let preview = await add('매일 Synthetic stretch');
+    assert(preview.startsWith('할 일') && preview.includes('매일 반복'), 'Untimed daily repeat preview: ' + preview);
+    let todo = (await saved()).todos.find(t => t.title === 'Synthetic stretch');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatInterval, todo.repeatUntil, todo.done, todo.doneOn], ['2026-11-04', 'daily', 1, null, false, {}]);
+    assert.equal((await saved()).events.length, 0, 'An untimed repeat must not become an event');
+
+    preview = await add('할 일: 매주 월수금 Synthetic gym');
+    assert(preview.includes('매주 월·수·금 반복'), 'Weekday list preview: ' + preview);
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic gym');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-04', 'weekly', [1, 3, 5]]);
+
+    preview = await add('매달 말일 Synthetic card bill');
+    assert(preview.includes('매달 말일 반복'), 'Month-end preview: ' + preview);
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic card bill');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatLastDay], ['2026-11-30', 'monthly', true]);
+
+    preview = await add('평일마다 7시 Synthetic wake');
+    assert(preview.startsWith('일정') && preview.includes('매주 평일 반복'), 'Weekday repeat preview: ' + preview);
+    const ev = (await saved()).events.find(e => e.title === 'Synthetic wake');
+    assert.deepEqual([ev.start, ev.repeat, ev.repeatWeekdays, ev.repeatLastDay], ['2026-11-04T07:00', 'weekly', [1, 2, 3, 4, 5], undefined]);
+
+    // 종일 반복 일정도 "할 일"을 고르면 반복 할 일로 저장해요.
+    await add('매주 월요일 종일 Synthetic retreat', 'todo');
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic retreat');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-09', 'weekly', undefined]);
+
+    // 주를 붙이지 않은 월~금은 막고 "평일마다"로 쓰는 법을 알려 줘요.
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('월~금 Synthetic commute');
+    assert(await page.locator('#quickOk').isDisabled(), 'A bare weekday range was allowed');
+    assert((await page.locator('#quickPreview').textContent()).includes('평일마다'), 'The block must teach 평일마다');
+  });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
     goalRecords:[], goalDays:[],
@@ -202,6 +308,129 @@ async function scenario(name, fixture, run, native = false) {
     assert.deepEqual(exported.futureFeature, {notes:[{id:'n1'}]}, 'Export dropped newer-version data');
     assert.equal(exported.app, '내 플래너');
     assert(Array.isArray(exported.events) && Array.isArray(exported.goalRecords));
+  });
+  await scenario('The event editor repeats on several weekdays and keeps a plain weekly series compatible', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T08:00:00+09:00')); // 화요일
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events);
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#newEvent').click();
+    await page.locator('#ev-title').fill('Synthetic MWF class');
+    await page.locator('#ev-start-date').fill('2026-11-10'); await page.locator('#ev-start-date').dispatchEvent('change');
+    assert(await page.locator('#ev-weekdays-row').isHidden(), 'Weekday picker shown without a weekly repeat');
+    await page.locator('#ev-repeat').selectOption('weekly');
+    assert(await page.locator('#ev-weekdays-row').isVisible(), 'Weekday picker missing for a weekly repeat');
+    const box = d => page.locator(`#ev-weekdays input[value="${d}"]`);
+    assert(await box(2).isChecked(), 'The start weekday must be preselected');
+    await box(2).uncheck();
+    for (const d of [1, 3, 5]) await box(d).check();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events.length === 1);
+    let ev = (await saved())[0];
+    // 시작일(화)이 고른 요일이 아니면 그 뒤 첫 요일(수)로 맞춥니다. 0.1.6은 시작 요일(수)에만 보여 줍니다.
+    assert.deepEqual([ev.repeat, ev.repeatWeekdays, ev.start.slice(0, 10)], ['weekly', [1, 3, 5], '2026-11-11']);
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    const on = async date => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:'Synthetic MWF class'}).count();
+    assert.deepEqual([await on('2026-11-09'), await on('2026-11-10'), await on('2026-11-11'), await on('2026-11-12'), await on('2026-11-13'), await on('2026-11-16')], [0, 0, 1, 0, 1, 1],
+      'Expected Mon/Wed/Fri from 11/11');
+    // 다시 열면 고른 요일이 보이고, 시작 요일 하나만 남기면 예전과 같은 매주 반복으로 저장합니다.
+    await page.locator('.chip', {hasText:'Synthetic MWF class'}).first().click();
+    for (const d of [1, 3, 5]) assert(await box(d).isChecked(), 'Saved weekday not shown: ' + d);
+    await box(1).uncheck(); await box(5).uncheck();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeatWeekdays' in JSON.parse(localStorage.getItem('planner-data')).events[0]));
+    ev = (await saved())[0];
+    assert.deepEqual([ev.repeat, ev.start.slice(0, 10)], ['weekly', '2026-11-11']);
+    // 요일을 하나도 고르지 않으면 저장하지 않음
+    await page.locator('.chip', {hasText:'Synthetic MWF class'}).first().click();
+    await box(3).uncheck();
+    await page.locator('#eventForm button[type="submit"]').click();
+    assert((await page.locator('#ev-error').textContent()).includes('요일'), 'Empty weekday selection was saved');
+  });
+  await scenario('The event editor repeats on the last day of every month', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T08:00:00+09:00'));
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events);
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#newEvent').click();
+    await page.locator('#ev-title').fill('Synthetic card bill');
+    await page.locator('#ev-allday').check();
+    await page.locator('#ev-start-date').fill('2026-11-10'); await page.locator('#ev-start-date').dispatchEvent('change');
+    assert(await page.locator('#ev-lastday-row').isHidden(), 'Month-end option shown without a monthly repeat');
+    await page.locator('#ev-repeat').selectOption('monthly');
+    assert(await page.locator('#ev-lastday-row').isVisible(), 'Month-end option missing for a monthly repeat');
+    await page.locator('#ev-lastday').check();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events.length === 1);
+    let ev = (await saved())[0];
+    // 첫 회는 이번 달(30일까지) 말일, 0.1.6은 시작 날짜(30일)에 보여 줍니다.
+    assert.deepEqual([ev.repeat, ev.repeatLastDay, ev.start, ev.end], ['monthly', true, '2026-11-30', '2026-11-30']);
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('11');
+    const on = async date => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:'Synthetic card bill'}).count();
+    assert.deepEqual([await on('2026-11-30'), await on('2026-12-30'), await on('2026-12-31')], [1, 0, 1]);
+    await page.locator(`.cell[data-date="2026-12-31"] .chip`, {hasText:'Synthetic card bill'}).click();
+    assert(await page.locator('#ev-lastday').isChecked(), 'Saved month-end option not shown');
+    await page.locator('#ev-lastday').uncheck();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeatLastDay' in JSON.parse(localStorage.getItem('planner-data')).events[0]));
+    ev = (await saved())[0];
+    assert.deepEqual([ev.repeat, ev.start], ['monthly', '2026-11-30']);
+  });
+  await scenario('A repeating task is checked per day, shows on its days and home, and never piles up as overdue', {
+    ...blank(), settings:{taskTrackingSince:'2026-11-01'},
+    todos:[
+      {id:'r1',title:'Synthetic stretch',due:'2026-11-02',repeat:'daily',repeatInterval:1,done:false,priority:1,doneOn:{'2026-11-09':1794000000000}},
+      {id:'r2',title:'Synthetic MWF review',due:'2026-11-02',repeat:'weekly',repeatInterval:1,repeatWeekdays:[1,3,5],done:false,priority:1},
+      {id:'n1',title:'Synthetic old task',due:'2026-11-05',done:false,priority:1},
+    ],
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T09:00:00+09:00')); // 화요일
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).todos);
+    await page.locator('[data-nav="todos"]').click(); await page.locator('[data-nav="home"]').click(); // 고정 시각으로 다시 그림
+    // 홈 오늘 목록: 매일 반복은 있고, 월수금 반복은 화요일이라 없음. 밀린 할 일에는 반복 할 일이 쌓이지 않음
+    const home = page.locator('#homeBody');
+    assert.equal(await home.locator('.todo:not(.late)', {hasText:'Synthetic stretch'}).count(), 1, 'Daily task missing from today');
+    assert.equal(await home.locator('.todo', {hasText:'Synthetic MWF review'}).count(), 0, 'Weekday task shown on a day it does not repeat');
+    assert.equal(await home.locator('.late', {hasText:'Synthetic stretch'}).count(), 0, 'Repeating task piled up as overdue');
+    assert.equal(await home.locator('.late', {hasText:'Synthetic old task'}).count(), 1, 'Ordinary overdue task missing');
+    await home.locator('.todo:not(.late)', {hasText:'Synthetic stretch'}).locator('input[type="checkbox"]').check();
+    await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('planner-data')).todos[0].doneOn['2026-11-10']);
+    let r1 = (await saved())[0];
+    assert.deepEqual([r1.done, Object.keys(r1.doneOn).sort()], [false, ['2026-11-09', '2026-11-10']], 'Completion must be per day');
+    // 달력: 날짜마다 따로 체크
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    const chip = (date, title) => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:title});
+    assert.deepEqual([await chip('2026-11-10','Synthetic stretch').count(), await chip('2026-11-10','Synthetic stretch').first().evaluate(e => e.classList.contains('done'))], [1, true]);
+    assert.equal(await chip('2026-11-11','Synthetic stretch').first().evaluate(e => e.classList.contains('done')), false);
+    assert.deepEqual([await chip('2026-11-11','Synthetic MWF review').count(), await chip('2026-11-12','Synthetic MWF review').count(), await chip('2026-11-13','Synthetic MWF review').count()], [1, 0, 1]);
+    // 회차에서 열면 반복 설정과 그 날 완료가 보임
+    await chip('2026-11-11','Synthetic MWF review').click();
+    assert.equal(await page.locator('#td-repeat').inputValue(), 'weekly');
+    for (const d of [1, 3, 5]) assert(await page.locator(`#td-weekdays input[value="${d}"]`).isChecked(), 'Saved weekday not shown: ' + d);
+    assert((await page.locator('#td-done-row').textContent()).includes('11/11'), 'Per-day completion label missing');
+    await page.locator('#td-done').check();
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => !!(JSON.parse(localStorage.getItem('planner-data')).todos[1].doneOn || {})['2026-11-11']);
+    assert.equal((await saved())[1].done, false);
+    // 할 일 탭의 밀린 일 수에는 반복 할 일이 없음
+    await page.locator('[data-nav="todos"]').click();
+    assert.equal(await page.locator('#lateTabCount').textContent(), '1');
+    // 새 반복 할 일: 매달 말일, 시작은 이번 달 말일
+    await page.locator('#todo-create').click();
+    await page.locator('#td-title').fill('Synthetic rent');
+    await page.locator('#td-due').fill('2026-11-10');
+    await page.locator('#td-repeat').selectOption('monthly');
+    await page.locator('#td-lastday').check();
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos.some(t => t.title === 'Synthetic rent'));
+    const rent = (await saved()).find(t => t.title === 'Synthetic rent');
+    assert.deepEqual([rent.due, rent.repeat, rent.repeatLastDay, rent.repeatInterval, rent.done], ['2026-11-30', 'monthly', true, 1, false]);
+    // 반복을 끄면 예전과 같은 할 일 칸만 남음
+    await page.locator('.todo-title', {hasText:'Synthetic rent'}).click();
+    await page.locator('#td-repeat').selectOption('none');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeat' in JSON.parse(localStorage.getItem('planner-data')).todos.find(t => t.title === 'Synthetic rent')));
+    const plain = (await saved()).find(t => t.title === 'Synthetic rent');
+    assert.deepEqual(['repeatInterval','repeatUntil','repeatWeekdays','repeatLastDay'].filter(k => k in plain), []);
   });
   await scenario('All-day reminder options name the actual 09:00-based alert time', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
     await page.locator('[data-nav="calendar"]').click();
