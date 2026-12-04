@@ -423,4 +423,20 @@ blocked('이번 주말 3시 등산', '요일');                                 
 t('오늘 자정까지 신청', { kind: 'todo', date: '2026-11-04', start: null, title: '자정까지 신청' }); // 자정까지는 그날 할 일
 unread('내일부터 휴가', '부터', { kind: 'todo', date: '2026-11-05', title: '휴가' });  // 부터만 있으면 그날 할 일 + 경고
 
+// ---- 12/4 결정 (f) ko-chrono 비교에서 나온 오독이 생기지 않게 고정
+// 제목 낱말을 날짜·반복으로 읽지 않음
+t('네 시계 수리', { kind: 'todo', title: '네 시계 수리', date: null, start: null, warning: undefined });
+t('매일경제 구독', { kind: 'todo', title: '매일경제 구독', repeat: 'none', date: null, warning: undefined });
+t('연말 정산 서류', { kind: 'todo', title: '연말 정산 서류', date: null, warning: undefined });
+t('매주 월요일 일 정리', { repeat: 'weekly', start: '2026-11-09', title: '일 정리' });
+t('금요일 2시부터 4시까지 1일 1커밋 회의', { start: '2026-11-06T14:00', end: '2026-11-06T16:00', title: '1일 1커밋 회의' });
+// 소수점 시간은 소요시간(날짜 아님)
+t('9시 수업 1.5시간', { kind: 'event', start: '2026-11-04T09:00', end: '2026-11-04T10:30', timeType: 'range', title: '수업' });
+t('3일 뒤 오후 1시 병원 1.5시간', { start: '2026-11-07T13:00', end: '2026-11-07T14:30', title: '병원' });
+blocked('1.5시간 작업', '시작 시각');
+blocked('9.5시 수업', '날짜나 시간');
+// 시간대 말(저녁·점심)은 앞 시각의 오전/오후일 뿐, 또 다른 시각이 아님
+t('다섯시 반 저녁', { kind: 'event', start: '2026-11-04T17:30', end: '2026-11-04T17:30', timeType: 'point', title: '저녁' });
+t('열두 시 점심', { kind: 'event', start: '2026-11-04T12:00', end: '2026-11-04T12:00', timeType: 'point', title: '점심' });
+t('정오 점심', { kind: 'event', start: '2026-11-04T12:00', end: '2026-11-04T12:00', timeType: 'point', title: '점심' });
 console.log(`\n${n} passed`);
