@@ -289,4 +289,40 @@ t('한 시간 운동', { kind: 'todo', title: '한 시간 운동' }); // "한 �
 t('네 시계 수리', { kind: 'todo', title: '네 시계 수리' });
 // "…부터"만 있으면 막지 않고 끝 날짜가 없다고 알림
 unread('내일부터 휴가', '부터', { date: '2026-11-05' });
+
+// ---- 12/4 결정 (a) 오독 고치기 (기준일 2026-11-04 수)
+// 업무용 한자어는 정식 표현으로 읽습니다. 차주(車主)·금주(禁酒)와 겹치므로 주는 요일·날짜 말이 붙을 때만 바꿉니다.
+t('차주 수요일 회의', { kind: 'todo', date: '2026-11-11', title: '회의' });
+t('차주 월~수 출장', { kind: 'event', allDay: true, start: '2026-11-09', end: '2026-11-11', title: '출장' });
+t('금주 금요일까지 보고서', { kind: 'todo', date: '2026-11-06', title: '보고서' });
+t('익월 5일 정산', { kind: 'todo', date: '2026-12-05', title: '정산' });
+t('익일 오전 9시 회의', { kind: 'event', start: '2026-11-05T09:00', title: '회의' });
+t('명일 회의', { kind: 'todo', date: '2026-11-05', title: '회의' });
+t('금일 마감 서류', { kind: 'todo', date: '2026-11-04', title: '마감 서류' });
+t('차주에게 연락', { kind: 'todo', title: '차주에게 연락', date: null, warning: undefined });
+t('차주 연락처 확인', { kind: 'todo', title: '차주 연락처 확인', date: null, warning: undefined });
+t('금주 결심', { kind: 'todo', title: '금주 결심', date: null, warning: undefined });
+t('금주에 성공', { kind: 'todo', title: '금주에 성공', date: null, warning: undefined });
+// 음력 날짜는 양력으로 잘못 읽지 않고 막습니다.
+blocked('음력 3월 3일 제사', '음력 날짜는 아직 못 읽어요');
+blocked('음력 12/1 차례', '음력 날짜는 아직 못 읽어요');
+t('음력 생일 챙기기', { kind: 'todo', title: '음력 생일 챙기기', date: null }); // 날짜가 없으면 제목 그대로
+// N번째 요일 반복은 저장할 수 없어 막고, 한 번만 있는 N번째 요일은 그 달의 날짜로 읽습니다.
+blocked('매달 첫째 주 월요일 회의', '번째 요일');
+blocked('매월 마지막 주 금요일 회식', '번째 요일');
+blocked('매년 11월 넷째 주 목요일 모임', '번째 요일');
+t('다음달 첫째 주 월요일 회의', { kind: 'todo', date: '2026-12-07', title: '회의' });
+t('다음 달 셋째 주 수요일 오후 7시 회의', { kind: 'event', start: '2026-12-16T19:00', title: '회의' });
+t('12월 마지막 주 금요일 회식', { kind: 'todo', date: '2026-12-25', title: '회식' });
+t('11월 첫째 주 월요일 회의', { date: '2027-11-01', title: '회의' }); // 올해 것은 지났으면 내년
+t('다음달 둘째 화요일 정기검진', { date: '2026-12-08', title: '정기검진' });
+blocked('다음달 다섯째 주 토요일 모임', '날짜');                    // 12월에는 다섯째 토요일이 없음
+// 오전/오후가 앞에 한 번만 있는 시각 범위
+t('오후 3~5시 회의', { kind: 'event', start: '2026-11-04T15:00', end: '2026-11-04T17:00', timeType: 'range', title: '회의' });
+t('9~10시 회의', { start: '2026-11-04T09:00', end: '2026-11-04T10:00', title: '회의' });
+// N박 M일은 M일 기간입니다(시작일이 없으면 오늘부터).
+t('12월 3일부터 3박 4일 여행', { kind: 'event', allDay: true, start: '2026-12-03', end: '2026-12-06', title: '여행', warning: undefined });
+t('3박 4일 여행', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-07', title: '여행' });
+t('할 일: 12월 3일부터 1박 2일 출장 정산', { kind: 'todo', date: '2026-12-04', title: '출장 정산' });
+blocked('3박 3일 여행', '박');
 console.log(`\n${n} passed`);

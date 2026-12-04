@@ -40,6 +40,16 @@
       .replace(/([일월화수목금토])욜(?=\s|$|에|까지|부터|마다|날)/g, '$1요일')
       // 날짜 뒤에 붙은 (요일)은 지웁니다: 12/25(금), 12월 25일 (금)
       .replace(/(\d{1,2}\s*[/.]\s*\d{1,2}|\d{1,2}\s*일)\s*\(\s*[일월화수목금토](?:\s*요일)?\s*\)/g, '$1');
+    // 업무용 한자어: 금일→오늘, 익일·명일→내일, 익월→다음달.
+    // 차주(車主)·금주(禁酒)와 겹치므로 주(週)는 요일·요일 범위·주말·내내·까지·부터가 바로 붙을 때만 바꿉니다.
+    // "차주에 보고"는 다음 주, "차주에게 연락"·"금주에 성공"은 그대로 둡니다.
+    const WEEK_FOLLOW = '(?=\\s*(?:[일월화수목금토]\\s*요일|[일월화수목금토]\\s*[~～-]\\s*[일월화수목금토]|주\\s*말|내내)|까지|부터)';
+    rest = rest
+      .replace(new RegExp(`(\\s)금일${WORD_END}`, 'g'), '$1오늘')
+      .replace(new RegExp(`(\\s)(?:익일|명일)${WORD_END}`, 'g'), '$1내일')
+      .replace(new RegExp(`(\\s)익월${WORD_END}`, 'g'), '$1다음달')
+      .replace(new RegExp(`(\\s)차주(?:${WEEK_FOLLOW}|(?=에(?:\\s|$)))`, 'g'), '$1다음주')
+      .replace(new RegExp(`(\\s)금주${WEEK_FOLLOW}`, 'g'), '$1이번주');
     // 날짜 기간을 "~"로 쓴 경우 "A부터 B까지"로 읽습니다: 12/24~12/26, 12월 24일~26일, 24~26일, 12/24~26
     // (시각 범위 9시~10시·09:00~10:00과 요일 범위 월~금은 여기서 바꾸지 않습니다)
     const DATE_TOKEN = '\\d{4}\\s*년\\s*\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}|\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|\\d{1,2}[/.]\\d{1,2}|\\d{1,2}\\s*일';
@@ -71,6 +81,10 @@
       const candidate = new Date(y, mo - 1, d);
       return candidate.getFullYear() === y && candidate.getMonth() === mo - 1 && candidate.getDate() === d;
     };
+    // 음력 날짜는 양력으로 바꿀 표가 없어 양력으로 잘못 읽지 않도록 막습니다.
+    if (/(^|\s)음력(?:으로)?(?=\s|\d|$)/.test(rest) && /\d{1,2}\s*월|\d{1,2}\s*[/.]\s*\d{1,2}|\d{1,2}\s*일(?!\s*(?:간|동안|뒤|후))|윤\s*\d/.test(rest)) {
+      invalid('음력 날짜는 아직 못 읽어요. 양력 날짜로 바꿔 입력해 주세요.');
+    }
 
     // 말머리: "할 일:" / "일정:"
     let m = take(/^\s*(할\s*일|일정)\s*[:：]\s*/);
@@ -124,6 +138,15 @@
     }
     const W = '([일월화수목금토])\\s*요일';
     const R_END = '(?=\\s|$|에)';
+    // 그 달의 N번째 요일: 첫째 주 월요일, 둘째 화요일, 마지막 주 금요일
+    const NTH = '(첫\\s*(?:번\\s*)?째|첫(?=\\s*주)|둘\\s*째|두\\s*번\\s*째|셋\\s*째|세\\s*번\\s*째|넷\\s*째|네\\s*번\\s*째|다섯\\s*(?:번\\s*)?째|마지막|[1-5]\\s*번\\s*째)';
+    const NTH_DOW = `${NTH}(?:\\s*주)?\\s*([일월화수목금토])\\s*요일`;
+    const nthNumber = (word) => {
+      const w = word.replace(/\s+/g, '');
+      if (w === '마지막') return -1;
+      if (/^\d/.test(w)) return Number(w[0]);
+      return { 첫: 1, 둘: 2, 두: 2, 셋: 3, 세: 3, 넷: 4, 네: 4, 다: 5 }[w[0]];
+    };
     const repeatRules = [
       [new RegExp(`(^|\\s)(\\d+)\\s*(일|주|개월|달|년|해)\\s*마다(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: x[3], n: +x[2], dow: x[4] })],
       [new RegExp(`(^|\\s)격\\s*주(?:로)?(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '주', n: 2, dow: x[2] })],
@@ -157,6 +180,10 @@
       if (r.day != null) repeatDay = +r.day;
     }
     if (out.repeat !== 'none' && force === 'todo') invalid('반복은 일정으로만 만들 수 있어요. “할 일:”을 빼고 일정으로 추가해 주세요.');
+    // "첫째 주 월요일"처럼 N번째 요일로 반복하는 방식은 저장할 수 없어 막습니다(한 번만 있는 날짜는 아래에서 읽음).
+    if (out.repeat !== 'none' && new RegExp(`(?<![가-힣\\d])${NTH_DOW}`).test(rest)) {
+      invalid('“첫째 주 월요일”처럼 N번째 요일로 반복하는 일정은 아직 만들 수 없어요. “매달 7일 …”처럼 날짜로 반복하거나 한 번씩 따로 추가해 주세요.');
+    }
     // 말일 반복은 시작일의 날짜로 반복하는 방식으로 나타낼 수 없어 막습니다(31일 반복은 짧은 달에 그 달 마지막 날로 표시).
     if (out.repeat === 'monthly' && /(^|\s)(?:말일|월말|마지막\s*날)(?=\s|$|에|까지|마다)/.test(rest)) {
       invalid('말일 반복은 아직 만들 수 없어요. “매달 31일 …”로 입력하면 31일이 없는 달은 그 달 마지막 날에 표시돼요.');
@@ -164,6 +191,8 @@
 
     // ---- 시각: 두 시각은 명시적인 연결 기호가 있을 때만 범위입니다.
     // 콜론 표기는 24시간제, 말머리 없는 한국어 시각은 기존 오전/오후 추정을 유지합니다.
+    // "오후 3~5시", "9~10시"는 앞 숫자에도 "시"를 붙여 시각 범위로 읽습니다("3~5시간"은 소요시간이라 그대로).
+    rest = rest.replace(/(?<![\d/.:-])(\d{1,2})\s*([~～-])\s*(\d{1,2})\s*시(?!간)/g, '$1시$2$3시');
     const times = [];
     const timeSource = rest;
     const timeRe = new RegExp(`(?<![\\d.])${MER}?\\s*(\\d{1,2})\\s*(?:시(?!간)(?:\\s*(\\d{1,2})\\s*분|\\s*(반))?|:(\\d{2})(?!\\d))`, 'g');
@@ -226,6 +255,15 @@
     if (force === 'todo' && (times.length || dur != null)) invalid('할 일에는 마감 날짜를 넣을 수 있어요. 시각이나 소요시간을 쓰려면 일정으로 추가해 주세요.');
     if (dur != null && startMin == null) invalid('소요시간을 쓰려면 시작 시각도 입력해 주세요. 예: “9시 수업 2시간”.');
 
+    // ---- 기간 길이: "3박 4일"은 4일 기간입니다. 시작 날짜가 없으면 오늘부터 셉니다.
+    let span = null;
+    m = take(/(?<![\d.])(\d{1,3})\s*박\s*(\d{1,3})\s*일(?:\s*(?:간|동안))?(?=\s|$|에)/);
+    if (m) {
+      span = Number(m[2]);
+      if (span !== Number(m[1]) + 1) invalid('“3박 4일”처럼 박과 일을 맞춰 입력해 주세요.');
+    }
+    if (span != null && (span < 1 || span > 366)) invalid('기간은 1~366일로 입력해 주세요.');
+
     // ---- 날짜: 날짜는 두 개까지("오늘부터 1월 1일까지"). 둘째 날짜는 첫 날짜에 "부터/까지"가 붙었을 때만 읽습니다.
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const SUF = '(?=\\s|$|에|까지|부터)';
@@ -250,6 +288,13 @@
       return null;
     };
     const nextDow = (dow, floor) => addDays(floor, (dow - floor.getDay() + 7) % 7);
+    const nthDow = (y, m0, dow, nth) => { // y년 m0(0~11)월의 nth번째(-1은 마지막) dow요일, 없으면 null
+      if (!(m0 >= 0 && m0 <= 11)) return null;
+      if (nth < 0) { const last = new Date(y, m0 + 1, 0); return addDays(last, -((last.getDay() - dow + 7) % 7)); }
+      const first = new Date(y, m0, 1);
+      const d = addDays(first, (dow - first.getDay() + 7) % 7 + (nth - 1) * 7);
+      return d.getMonth() === m0 ? d : null;
+    };
     // 날짜 표현 하나를 지우고 { mark: 뒤에 붙은 '부터'|'까지'|null, at(floor) } 를 돌려줍니다.
     const grab = (re) => {
       const g = rest.match(re);
@@ -269,6 +314,23 @@
       let g;
       if ((g = grab(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/))) return fixed(g, ymd(+g[1], +g[2], +g[3]));
       if ((g = grab(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) return fixed(g, ymd(+g[1], +g[2], +g[3]));
+      // 한 번만 있는 N번째 요일: 다음달 첫째 주 월요일, 12월 마지막 주 금요일, (달 없이) 둘째 화요일
+      if ((g = grab(new RegExp(`(?<![가-힣\\d])(?:(이번|다음|다다음)\\s*달\\s*|(\\d{1,2})\\s*월\\s*)?${NTH_DOW}`)))) {
+        const nth = nthNumber(g[3]), dow = DOW.indexOf(g[4]);
+        if (g[1]) {
+          const month = new Date(today.getFullYear(), today.getMonth() + { 이번: 0, 다음: 1, 다다음: 2 }[g[1]], 1);
+          return fixed(g, nthDow(month.getFullYear(), month.getMonth(), dow, nth));
+        }
+        const mo = g[2] ? +g[2] : null; // 달을 쓰면 지나지 않은 가장 가까운 해, 안 쓰면 가장 가까운 달
+        return { mark: g.mark, type: 'nth', at: (floor) => {
+          for (let k = 0; k <= (mo ? 8 : 12); k++) {
+            const month = mo ? new Date(floor.getFullYear() + k, mo - 1, 1) : new Date(floor.getFullYear(), floor.getMonth() + k, 1);
+            const d = mo && (mo < 1 || mo > 12) ? null : nthDow(month.getFullYear(), month.getMonth(), dow, nth);
+            if (d && d >= floor) return d;
+          }
+          return null;
+        } };
+      }
       if ((g = grab(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) { const mo = +g[1], d = +g[2]; return { mark: g.mark, type: 'md', at: (floor) => nextMD(mo, d, floor) }; }
       if ((g = grab(new RegExp(`(^|\\s)(오늘|내일|모레|글피|어제|그저께)${SUF}`)))) return fixed(g, addDays(today, { 오늘: 0, 내일: 1, 모레: 2, 글피: 3, 어제: -1, 그저께: -2 }[g[2]]));
       if ((g = grab(/(\d+)\s*일\s*(뒤|후)/))) return fixed(g, addDays(today, +g[1]));
@@ -304,6 +366,9 @@
     let rangeEnd = null; // 반복 없는 여러 날 일정의 마지막 날
     const first = readDate();
     const second = first && first.mark ? readDate() : null;
+    if (span != null && (second || (first && first.mark === '까지'))) {
+      invalid('기간 길이는 “12월 3일부터 3박 4일”처럼 시작 날짜와 함께 입력해 주세요.');
+    }
     if (second) {
       const [from, to] = first.mark === '까지' || second.mark === '부터' ? [second, first] : [first, second];
       if (from.mark === '까지' || to.mark === '부터') invalid('기간은 “오늘부터 1월 1일까지”처럼 “부터”와 “까지”를 붙여 입력해 주세요.');
@@ -320,12 +385,19 @@
         (out.repeat === 'weekly' && first.type === 'dow' && repeatDow == null) ||
         (out.repeat === 'monthly' && first.type === 'day' && repeatDay == null) ||
         (out.repeat === 'yearly' && first.type === 'md'));
-      if (first.mark === '부터' && out.repeat === 'none') fromOnly = true;
+      if (first.mark === '부터' && out.repeat === 'none' && span == null) fromOnly = true;
       if (!d) invalid();
       else if (out.repeat !== 'none' && first.mark === '까지' && !deadline) {
         if (d < today) invalid('끝 날짜가 시작 날짜보다 빨라요. 날짜를 확인해 주세요.');
         else until = d; // "1월 1일까지 매일" → 오늘부터 1월 1일까지
       } else date = d;
+    }
+    // 기간 길이: 시작일(없으면 오늘)부터 N일. 반복이면 그 마지막 날이 반복 종료일입니다.
+    if (span != null && !out.invalid) {
+      const startDay = date || today;
+      const last = addDays(startDay, span - 1);
+      if (out.repeat !== 'none') until = last;
+      else { date = startDay; rangeEnd = last; }
     }
     // 반복의 첫 회차: "매주 금요일"은 시작일 이후 첫 금요일, "매달 15일"은 시작일 이후 첫 15일
     if (out.repeat !== 'none' && !out.invalid) {
