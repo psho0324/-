@@ -160,10 +160,11 @@ async function scenario(name, fixture, run, native = false) {
     await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).todos || []).some(t => t.title === 'Synthetic report'));
     assert.equal((await saved()).todos.find(t => t.title === 'Synthetic report').due, '2026-12-11');
     await page.locator('#quickOpen').click();
-    await page.locator('#quickInput').fill('매일 Synthetic habit');
+    // 반복도 할 일로 만들 수 있지만(12/4 결정 3), 시각이 있는 반복은 할 일로 바꿀 수 없어요.
+    await page.locator('#quickInput').fill('매일 9시 Synthetic habit');
     await page.locator('[data-qkind="todo"]').click();
-    assert(await page.locator('#quickOk').isDisabled(), 'A repeat was allowed as a task');
-    assert((await page.locator('#quickPreview').textContent()).includes('반복은 일정으로만'));
+    assert(await page.locator('#quickOk').isDisabled(), 'A timed repeat was allowed as a task');
+    assert((await page.locator('#quickPreview').textContent()).includes('시간을 지정한'));
     await page.locator('[data-qkind="auto"]').click();
     await page.locator('#quickInput').fill('주말 Synthetic groceries');
     const weekend = await page.locator('#quickPreview').textContent();
@@ -177,6 +178,53 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#quickInput').fill('연초 Synthetic groceries');
     assert(!(await page.locator('#quickOk').isDisabled()), 'An unread word must warn, not block');
     assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.');
+  });
+  await scenario('Quick add makes untimed repeats repeating tasks and reads 월수금·평일마다·말일', blank(), async page => {
+    await page.clock.setFixedTime(new Date('2026-11-04T14:00:00+09:00')); // 수요일, 이번 달은 30일까지
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    const add = async (text, kind) => {
+      await page.locator('#quickOpen').click();
+      await page.locator('#quickInput').fill(text);
+      if (kind) await page.locator(`[data-qkind="${kind}"]`).click();
+      const preview = await page.locator('#quickPreview').textContent();
+      assert(!(await page.locator('#quickOk').isDisabled()), `"${text}" blocked: ${preview}`);
+      await page.locator('#quickOk').click();
+      const title = text.replace(/^.*Synthetic/, 'Synthetic');
+      await page.waitForFunction((t) => { const d = JSON.parse(localStorage.getItem('planner-data') || '{}');
+        return [...(d.todos || []), ...(d.events || [])].some((x) => x.title === t); }, title);
+      return preview;
+    };
+    let preview = await add('매일 Synthetic stretch');
+    assert(preview.startsWith('할 일') && preview.includes('매일 반복'), 'Untimed daily repeat preview: ' + preview);
+    let todo = (await saved()).todos.find(t => t.title === 'Synthetic stretch');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatInterval, todo.repeatUntil, todo.done, todo.doneOn], ['2026-11-04', 'daily', 1, null, false, {}]);
+    assert.equal((await saved()).events.length, 0, 'An untimed repeat must not become an event');
+
+    preview = await add('할 일: 매주 월수금 Synthetic gym');
+    assert(preview.includes('매주 월·수·금 반복'), 'Weekday list preview: ' + preview);
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic gym');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-04', 'weekly', [1, 3, 5]]);
+
+    preview = await add('매달 말일 Synthetic card bill');
+    assert(preview.includes('매달 말일 반복'), 'Month-end preview: ' + preview);
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic card bill');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatLastDay], ['2026-11-30', 'monthly', true]);
+
+    preview = await add('평일마다 7시 Synthetic wake');
+    assert(preview.startsWith('일정') && preview.includes('매주 평일 반복'), 'Weekday repeat preview: ' + preview);
+    const ev = (await saved()).events.find(e => e.title === 'Synthetic wake');
+    assert.deepEqual([ev.start, ev.repeat, ev.repeatWeekdays, ev.repeatLastDay], ['2026-11-04T07:00', 'weekly', [1, 2, 3, 4, 5], undefined]);
+
+    // 종일 반복 일정도 "할 일"을 고르면 반복 할 일로 저장해요.
+    await add('매주 월요일 종일 Synthetic retreat', 'todo');
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic retreat');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-09', 'weekly', undefined]);
+
+    // 주를 붙이지 않은 월~금은 막고 "평일마다"로 쓰는 법을 알려 줘요.
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('월~금 Synthetic commute');
+    assert(await page.locator('#quickOk').isDisabled(), 'A bare weekday range was allowed');
+    assert((await page.locator('#quickPreview').textContent()).includes('평일마다'), 'The block must teach 평일마다');
   });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],

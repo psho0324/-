@@ -1,9 +1,12 @@
 // 빠른 입력: "내일 오후 3시 치과 1시간 #업무" 같은 한 줄을 일정/할 일로 바꿉니다.
 // parse(text, now, categories, { weekStart: 0(일)|1(월) }) → { kind: 'event'|'todo', title, date, allDay, timeType, start, end,
-//   repeat, repeatInterval, repeatUntil, categoryId, priority, empty, warning? }
+//   repeat, repeatInterval, repeatUntil, repeatWeekdays?, repeatLastDay?, categoryId, priority, empty, warning? }
 //   event: timeType=point(시각만, start=end) | range(기간) | allDay(종일, start=date, end=마지막 날)
-//          repeat: 'none'|'daily'|'weekly'|'monthly'|'yearly' ("매일 7시", "매주 월요일", "오늘부터 1월 1일까지 매일")
-//   todo : date(마감일, 없으면 null)
+//   repeat: 'none'|'daily'|'weekly'|'monthly'|'yearly' ("매일 7시", "매주 월요일", "오늘부터 1월 1일까지 매일")
+//           repeatWeekdays: [1, 3, 5] (weekly에서 여러 요일: "매주 월수금", "평일마다", "주말마다")
+//           repeatLastDay: true (monthly에서 매달 마지막 날: "매달 말일")
+//           시각이 있는 반복은 일정, 시각 없는 반복은 반복 할 일(date = 첫 회차)입니다. "일정:"을 붙이면 종일 반복 일정.
+//   todo : date(마감일, 없으면 null. 반복 할 일이면 첫 회차)
 //   warning: 날짜처럼 보이지만 읽지 못해 제목에 남은 말(막지는 않고 미리보기에서 알림)
 (function (root) {
   // 공휴일 이름(크리스마스·설날·추석…)은 앱의 공휴일 표(holidays.js)로 읽습니다. 화면에서는 holidays.js가 먼저 로드돼요.
@@ -128,19 +131,34 @@
     // 종일
     if (take(/(^|\s)종일(?=\s|$|에)/)) out.allDay = true;
 
-    // ---- 반복: 매일 / 매주(요일) / 격주 / N일·주·개월·년마다 / 매달(N일) / 매년
-    // 일정 하나는 시작 요일 하나로만 반복되므로 평일·주말·여러 요일 반복은 조용히 바꾸지 않고 막습니다.
+    // ---- 반복: 매일 / 매주(요일) / 격주 / N일·주·개월·년마다 / 매달(N일·말일) / 매년
+    // 여러 요일 반복(0.1.7): repeat는 weekly 그대로 두고 고른 요일을 repeatWeekdays에 적습니다.
+    // 매주 월수금 / 매주 월,수,금 / 매주 화요일 목요일 / 매주 화요일과 목요일 / 격주 화목 / 2주마다 월수
+    // 월수금마다 / 화요일 목요일마다 / 평일마다 / 매주 평일 / 주말마다 / 매주 주말 / 매주말
     const JOIN = '\\s*(?:[,·/]|와|과|하고|랑|이랑)?\\s*';
+    const D = '[일월화수목금토]';
+    const DAY_LIST = `(${D}\\s*요일(?:${JOIN}${D}\\s*요일|\\s*[,·/]\\s*${D})+|${D}(?:\\s*[,·/]\\s*${D}|${D})+(?:\\s*요일)?|평일|주중|주\\s*말)`;
+    const WEEK_EVERY = '(매\\s*주|격\\s*주(?:로)?|(\\d+)\\s*주\\s*마다|(?:(한|두|세|네)\\s*)?(?:일주일|주)\\s*마다)';
+    const readDays = (word) => {
+      const w = word.replace(/\s+/g, '');
+      if (w === '평일' || w === '주중') return [1, 2, 3, 4, 5];
+      if (w === '주말') return [0, 6];
+      return [...new Set([...w.replace(/요일/g, '')].filter((c) => DOW.includes(c)).map((c) => DOW.indexOf(c)))].sort((a, b) => a - b);
+    };
+    let multiRepeat = null;
+    {
+      let mm = rest.match(new RegExp(`(^|\\s)${WEEK_EVERY}\\s*${DAY_LIST}(?:\\s*마다)?(?=\\s|$|에)`));
+      if (mm) multiRepeat = { n: /^격/.test(mm[2]) ? 2 : mm[3] ? +mm[3] : mm[4] ? { 한: 1, 두: 2, 세: 3, 네: 4 }[mm[4]] : 1, days: readDays(mm[5]) };
+      else if ((mm = rest.match(new RegExp(`(^|\\s)${DAY_LIST}\\s*마다(?=\\s|$|에)`)))) multiRepeat = { n: 1, days: readDays(mm[2]) };
+      else if ((mm = rest.match(/(^|\s)매\s*주\s*말(?:\s*마다)?(?=\s|$|에)/))) multiRepeat = { n: 1, days: [0, 6] };
+      if (mm) rest = rest.slice(0, mm.index) + ' ' + rest.slice(mm.index + mm[0].length);
+    }
+    const WEEKDAYS_HOW = '여러 요일 반복이면 “평일마다 …”, “매주 월수금 …”처럼 입력해 주세요.';
     if (new RegExp(`(^|\\s)[일월화수목금토](?:\\s*요일)?\\s*[~～-]\\s*[일월화수목금토](?:\\s*요일)?(?=\\s|$|에|까지|마다)`).test(rest)) {
-      invalid('요일 범위(월~금)는 여러 요일 반복인지 기간인지 알 수 없어요. 기간이면 “월요일부터 금요일까지 …”, 반복이면 “매주 월요일 …”처럼 요일마다 따로 추가해 주세요.');
+      invalid('요일 범위(월~금)는 여러 요일 반복인지 기간인지 알 수 없어요. 기간이면 “월요일부터 금요일까지 …”, ' + WEEKDAYS_HOW);
     }
-    if (/(^|\s)(?:평일|주중)(?=\s|$|에|마다|만)|(^|\s)주말\s*마다|(^|\s)매\s*주\s*말|(^|\s)(?:매\s*주|격\s*주)\s*주\s*말|(^|\s)(?:매\s*주|격\s*주)\s*[일월화수목금토](?:\s*[,·/]?\s*[일월화수목금토])+(?:\s*요일)?(?=\s|$|마다)/.test(rest) ||
-        // 매주 화요일 목요일 / 매주 화요일, 목 / 화요일 목요일마다
-        new RegExp(`(^|\\s)(?:매\\s*주|격\\s*주)\\s*[일월화수목금토]\\s*요일(?:${JOIN}[일월화수목금토]\\s*요일)+`).test(rest) ||
-        new RegExp(`(^|\\s)(?:매\\s*주|격\\s*주)\\s*[일월화수목금토]\\s*요일\\s*[,·/]\\s*[일월화수목금토](?=\\s|$|마다)`).test(rest) ||
-        new RegExp(`(^|\\s)[일월화수목금토]\\s*요일(?:${JOIN}[일월화수목금토]\\s*요일)+\\s*마다`).test(rest)) {
-      invalid('평일·주말처럼 여러 요일을 반복하는 일정은 아직 빠른 추가로 만들 수 없어요. “매주 월요일 …”처럼 요일마다 따로 추가해 주세요.');
-    }
+    // "평일 7시 기상"처럼 "마다"·"매주" 없이 쓴 평일·주중은 반복인지 한 번인지 몰라 막고 쓰는 법을 알려 줍니다.
+    if (/(^|\s)(?:평일|주중)(?=\s|$|에|마다|만)/.test(rest)) invalid('“평일”만으로는 반복인지 알 수 없어요. ' + WEEKDAYS_HOW);
     // 주말 = 그 주 토~일 이틀. "주말까지"는 일요일, "주말부터"는 토요일. 일요일에 "이번 주말"은 오늘 하루입니다.
     let weekendRange = false;
     let weekendDay = false; // 일요일에 쓴 "이번 주말"처럼 남은 주말이 하루뿐
@@ -234,6 +252,9 @@
       return { 첫: 1, 둘: 2, 두: 2, 셋: 3, 세: 3, 넷: 4, 네: 4, 다: 5 }[w[0]];
     };
     const repeatRules = [
+      // 매달 말일(0.1.7): repeat는 monthly 그대로 두고 repeatLastDay에 적습니다. 31일 반복으로 흉내 내지 않습니다.
+      [new RegExp(`(^|\\s)매\\s*(?:달|월)\\s*(?:말일|마지막\\s*날)(?:\\s*마다)?(?=\\s|$|에|까지)`), () => ({ unit: '달', n: 1, lastDay: true })],
+      [new RegExp(`(^|\\s)(?:말일|마지막\\s*날)\\s*마다(?=\\s|$|에)`), () => ({ unit: '달', n: 1, lastDay: true })],
       [new RegExp(`(^|\\s)(\\d+)\\s*(일|주|개월|달|년|해)\\s*마다(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: x[3], n: +x[2], dow: x[4] })],
       [new RegExp(`(^|\\s)격\\s*주(?:로)?(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '주', n: 2, dow: x[2] })],
       [new RegExp(`(^|\\s)매\\s*주(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '주', n: 1, dow: x[2] })],
@@ -248,7 +269,7 @@
     ];
     const PERIOD_REPEAT = '“매달 초·중순·말”처럼 기간으로 반복하는 일정은 아직 만들 수 없어요. “매달 5일 …”처럼 날짜로 입력해 주세요.';
     if (/(^|\s)매\s*(?:달|월)\s*(?:초순|상순|중순|하순|초|말|월초|월중|월말)(?=\s|$|에|까지|마다)/.test(rest)) invalid(PERIOD_REPEAT);
-    const repeats = [];
+    const repeats = multiRepeat ? [{ unit: '주', n: multiRepeat.n, days: multiRepeat.days }] : [];
     for (const [re, read] of repeatRules) {
       for (let r = rest.match(re); r; r = rest.match(re)) {
         repeats.push(read(r));
@@ -257,6 +278,8 @@
     }
     let repeatDow = null;
     let repeatDay = null;
+    let repeatDays = null;  // 여러 요일
+    let lastDay = false;    // 매달 말일
     if (repeats.length > 1) invalid('반복은 하나만 입력해 주세요. 예: “매주 월요일 9시 회의”.');
     else if (repeats.length) {
       const r = repeats[0];
@@ -266,16 +289,19 @@
       if (r.dow) repeatDow = DOW.indexOf(r.dow);
       if (r.dow && out.repeat !== 'weekly') invalid('요일은 매주·격주 반복에만 쓸 수 있어요.');
       if (r.day != null) repeatDay = +r.day;
+      if (r.days && r.days.length > 1) repeatDays = r.days;
+      else if (r.days) repeatDow = r.days[0];
+      if (r.lastDay) lastDay = true;
     }
-    if (out.repeat !== 'none' && force === 'todo') invalid('반복은 일정으로만 만들 수 있어요. “할 일:”을 빼고 일정으로 추가해 주세요.');
     if (lunarHoliday && out.repeat !== 'none') invalid('설날·추석 같은 음력 명절은 해마다 날짜가 바뀌어 반복으로 만들 수 없어요. 해마다 따로 추가해 주세요.');
     // "첫째 주 월요일"처럼 N번째 요일로 반복하는 방식은 저장할 수 없어 막습니다(한 번만 있는 날짜는 아래에서 읽음).
     if (out.repeat !== 'none' && new RegExp(`(?<![가-힣\\d])${NTH_DOW}`).test(rest)) {
       invalid('“첫째 주 월요일”처럼 N번째 요일로 반복하는 일정은 아직 만들 수 없어요. “매달 7일 …”처럼 날짜로 반복하거나 한 번씩 따로 추가해 주세요.');
     }
-    // 말일 반복은 시작일의 날짜로 반복하는 방식으로 나타낼 수 없어 막습니다(31일 반복은 짧은 달에 그 달 마지막 날로 표시).
-    if (out.repeat === 'monthly' && /(^|\s)(?:말일|월말|마지막\s*날)(?=\s|$|에|까지|마다)/.test(rest)) {
-      invalid('말일 반복은 아직 만들 수 없어요. “매달 31일 …”로 입력하면 31일이 없는 달은 그 달 마지막 날에 표시돼요.');
+    // "3개월마다 말일"처럼 달 반복 뒤에 따로 쓴 말일도 매달 말일입니다("월말"은 21일~말일 기간이라 아래에서 막음).
+    if (out.repeat === 'monthly' && repeatDay == null) {
+      const ld = rest.match(/(^|\s)(?:말일|마지막\s*날)(?:\s*(?:까지|에))?(?=\s|$)/);
+      if (ld) { lastDay = true; rest = rest.slice(0, ld.index) + ' ' + rest.slice(ld.index + ld[0].length); }
     }
     // ---- 월초(초순·상순) 1~10일, 월중(중순) 11~20일, 월말(하순) 21일~말일 (표준국어대사전의 초순·중순·하순)
     // 일정이면 그 기간 종일, 할 일이면 마지막 날 마감(주말 규칙과 같음). 이미 시작한 기간은 오늘부터,
@@ -527,6 +553,8 @@
       let base = date || today;
       if (repeatDow != null) base = nextDow(repeatDow, base);
       if (repeatDay != null) base = nextDay(repeatDay, base);
+      if (repeatDays) { let i = 0; while (i < 7 && !repeatDays.includes(addDays(base, i).getDay())) i++; base = addDays(base, i); }
+      if (lastDay) base = new Date(base.getFullYear(), base.getMonth() + 1, 0);
       if (!base) invalid();
       else {
         date = base;
@@ -558,7 +586,10 @@
     if (holidayWarning) out.warning = holidayWarning;
     else if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
     else if (fromOnly) out.warning = '“부터”만 있고 끝 날짜가 없어요. 기간이면 “…까지”도 넣어 주세요.';
-    out.kind = force || (out.allDay || hasTime || out.repeat !== 'none' || rangeEnd ? 'event' : 'todo');
+    if (repeatDays) out.repeatWeekdays = repeatDays;
+    if (lastDay) out.repeatLastDay = true;
+    // 시각 없는 반복은 반복 할 일, 시각이 있거나 종일인 반복은 일정입니다(12/4 결정).
+    out.kind = force || (out.allDay || hasTime || rangeEnd ? 'event' : 'todo');
     if (out.kind === 'event') {
       let d = date || today;
       // 자정을 넘긴 새벽(5시 전)에 날짜 없이(또는 "오늘") "밤 12시·1~4시"를 쓰면, 그 시각이 아직 지나지 않았을 때는
@@ -586,9 +617,10 @@
       }
       if (until) out.repeatUntil = key(until);
     } else {
-      // 할 일은 마감일 하나: 기간이면 끝 날짜가 마감일입니다.
+      // 할 일은 마감일 하나: 기간이면 끝 날짜가 마감일입니다. 반복 할 일은 첫 회차가 마감일(시작일)입니다.
       const due = rangeEnd || date;
       out.date = due ? key(due) : null;
+      if (until) out.repeatUntil = key(until);
     }
     return out;
   }
