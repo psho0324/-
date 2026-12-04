@@ -246,6 +246,8 @@
         (x) => ({ unit: x[3] === '일주일' ? '주' : x[3], n: x[2] ? { 한: 1, 두: 2, 세: 3, 네: 4 }[x[2]] : 1, dow: x[4] })],
       [new RegExp(`(^|\\s)매\\s*일(?:\\s*마다)?${R_END}`), () => ({ unit: '일', n: 1 })],
     ];
+    const PERIOD_REPEAT = '“매달 초·중순·말”처럼 기간으로 반복하는 일정은 아직 만들 수 없어요. “매달 5일 …”처럼 날짜로 입력해 주세요.';
+    if (/(^|\s)매\s*(?:달|월)\s*(?:초순|상순|중순|하순|초|말|월초|월중|월말)(?=\s|$|에|까지|마다)/.test(rest)) invalid(PERIOD_REPEAT);
     const repeats = [];
     for (const [re, read] of repeatRules) {
       for (let r = rest.match(re); r; r = rest.match(re)) {
@@ -274,6 +276,31 @@
     // 말일 반복은 시작일의 날짜로 반복하는 방식으로 나타낼 수 없어 막습니다(31일 반복은 짧은 달에 그 달 마지막 날로 표시).
     if (out.repeat === 'monthly' && /(^|\s)(?:말일|월말|마지막\s*날)(?=\s|$|에|까지|마다)/.test(rest)) {
       invalid('말일 반복은 아직 만들 수 없어요. “매달 31일 …”로 입력하면 31일이 없는 달은 그 달 마지막 날에 표시돼요.');
+    }
+    // ---- 월초(초순·상순) 1~10일, 월중(중순) 11~20일, 월말(하순) 21일~말일 (표준국어대사전의 초순·중순·하순)
+    // 일정이면 그 기간 종일, 할 일이면 마지막 날 마감(주말 규칙과 같음). 이미 시작한 기간은 오늘부터,
+    // 달을 쓰지 않았거나 "N월"로 쓴 기간이 다 지났으면 다음 기간(다음 달·내년)으로 읽습니다.
+    // "말일"은 그 달 마지막 날 하루, 연초와 "이번달"만 쓴 경우는 기준이 애매해 경고만 합니다.
+    {
+      const pm = rest.match(/(^|\s)(?:(?:(이번|다음|다다음)\s*달|(\d{1,2})\s*월)\s*(초순|상순|중순|하순|초|말)|(월초|월중|월말|초순|상순|중순|하순))(?=\s|$|에|까지|부터)/);
+      if (pm) {
+        const part = { 월초: 0, 초순: 0, 상순: 0, 초: 0, 월중: 1, 중순: 1, 월말: 2, 하순: 2, 말: 2 }[pm[4] || pm[5]];
+        const bounds = (y, m0) => [new Date(y, m0, [1, 11, 21][part]), part === 2 ? new Date(y, m0 + 1, 0) : new Date(y, m0, [10, 20][part])];
+        let b = null;
+        if (pm[2]) b = bounds(day0.getFullYear(), day0.getMonth() + { 이번: 0, 다음: 1, 다다음: 2 }[pm[2]]);
+        else {
+          const mo = pm[3] ? Number(pm[3]) : null;
+          for (let k = 0; k <= 1 && !b && (!mo || (mo >= 1 && mo <= 12)); k++) {
+            const c = mo ? bounds(day0.getFullYear() + k, mo - 1) : bounds(day0.getFullYear(), day0.getMonth() + k);
+            if (c[1] >= day0) b = c;
+          }
+        }
+        if (!b) invalid();
+        else {
+          if (out.repeat !== 'none' && !/^\s*(까지|부터)/.test(rest.slice(pm.index + pm[0].length))) invalid(PERIOD_REPEAT);
+          putRange(pm, b[0] < day0 && b[1] >= day0 ? day0 : b[0], b[1]);
+        }
+      }
     }
 
     // ---- 시각: 두 시각은 명시적인 연결 기호가 있을 때만 범위입니다.
@@ -442,12 +469,12 @@
         const target = new Date(today.getFullYear(), today.getMonth() + (g[1] === '다음' ? 1 : 0), 1);
         return fixed(g, ymd(target.getFullYear(), target.getMonth() + 1, +g[2]));
       }
-      if ((g = grab(new RegExp(`(^|\\s)(?:(이번|다음|다다음)\\s*달\\s*(?:말일|말)|말일|월말)${SUF}`)))) {
+      if ((g = grab(new RegExp(`(^|\\s)(?:(이번|다음|다다음)\\s*달\\s*)?말일${SUF}`)))) {
         const off = { 다음: 1, 다다음: 2 }[g[2]] || 0; // 그 달 마지막 날
         return fixed(g, new Date(today.getFullYear(), today.getMonth() + off + 1, 0));
       }
-      // "연말 정산"은 날짜가 아니라 연말정산(세금)입니다.
-      if ((g = grab(new RegExp(`(^|\\s)연말(?!\\s*정산)${SUF}`)))) return fixed(g, new Date(today.getFullYear(), 11, 31));
+      // "연말까지"는 12월 31일 마감. "까지" 없는 "연말"은 기간이 애매해 경고만 하고, "연말 정산"은 연말정산(세금)입니다.
+      if ((g = grab(/(^|\s)연말(?!\s*정산)(?=\s*까지)/))) return fixed(g, new Date(today.getFullYear(), 11, 31));
       // "올해 말까지"는 12월 31일 마감. "까지" 없는 "올해 말"은 기간이 애매해 경고만 합니다.
       if ((g = grab(/(^|\s)올해\s*말(?=\s*까지)/))) return fixed(g, new Date(today.getFullYear(), 11, 31));
       if ((g = grab(new RegExp(`(^|\\s)(다다음|다음)\\s*주${SUF}`)))) return fixed(g, addDays(today, g[2] === '다음' ? 7 : 14));
