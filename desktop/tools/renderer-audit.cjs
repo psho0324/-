@@ -112,6 +112,23 @@ async function scenario(name, fixture, run, native = false) {
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].repeat === 'none');
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0].exceptions), [], 'Stale exceptions saved');
   });
+  await scenario('Moving a weekly series to another weekday keeps its deleted and completed occurrences', {
+    ...blank(), settings:{taskTrackingSince:'2099-01-01'},
+    events:[{id:'w2',title:'Synthetic moved series',start:'2026-11-02T10:00',end:'2026-11-02T11:00',repeat:'weekly',repeatInterval:1,
+      exceptions:['2026-11-16'],doneOn:{'2026-11-09':1794355200000}}],
+  }, async page => {
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    await page.locator('.chip', {hasText:'Synthetic moved series'}).first().click();
+    await page.locator('#ev-start-date').fill('2026-11-03'); await page.locator('#ev-start-date').dispatchEvent('change');
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].start.startsWith('2026-11-03'));
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0]);
+    assert.deepEqual(saved.exceptions, ['2026-11-17']);
+    assert.deepEqual(Object.keys(saved.doneOn), ['2026-11-10']);
+    assert.equal(await page.locator('.cell[data-date="2026-11-17"] .chip', {hasText:'Synthetic moved series'}).count(), 0, 'Deleted occurrence came back');
+    assert.equal(await page.locator('.cell[data-date="2026-11-10"] .chip.done', {hasText:'Synthetic moved series'}).count(), 1, 'Completion lost');
+  });
   await scenario('Quick add uses the Monday week start for "this week Sunday"', {...blank(), settings:{taskTrackingSince:'2099-01-01', weekStart:1}}, async page => {
     await page.clock.setFixedTime(new Date('2026-11-04T14:00:00+09:00')); // 수요일(일요일에는 두 설정의 답이 같음)
     await page.locator('#quickOpen').click();

@@ -125,4 +125,28 @@ const days = (occs) => occs.map((o) => fmtDate(o.start));
   assert.deepStrictEqual(days(occurrencesInRange(weekly, new Date(2026,10,1), new Date(2026,11,1))), ['2026-11-18','2026-11-25']);
 }
 
+// 13) 반복의 시작 요일·날짜를 옮기면 지운 회차와 완료 표시도 같은 번째 회차로 옮깁니다.
+{
+  const { moveOccurrenceKeys } = require('../renderer/recurrence.js');
+  // 매주 월요일(11/2 시작) → 화요일(11/3)로: 3번째 회차 삭제, 1번째 회차 완료
+  const before = { id:'w', start:'2026-11-02T10:00', end:'2026-11-02T11:00', repeat:'weekly', repeatInterval:1,
+    exceptions:['2026-11-16'], doneOn:{ '2026-11-02': 111 } };
+  const after = { ...before, start:'2026-11-03T10:00', end:'2026-11-03T11:00' };
+  const moved = moveOccurrenceKeys(before, after);
+  assert.deepStrictEqual(moved.exceptions, ['2026-11-17']);
+  assert.deepStrictEqual(moved.doneOn, { '2026-11-03': 111 });
+  assert.deepStrictEqual(days(occurrencesInRange({ ...after, ...moved }, new Date(2026,10,1), new Date(2026,10,25))), ['2026-11-03','2026-11-10','2026-11-24']);
+  // 2주마다, 시각만 바꾸면 그대로
+  const biweekly = { ...before, repeatInterval:2, exceptions:['2026-11-30'] };
+  assert.deepStrictEqual(moveOccurrenceKeys(biweekly, { ...biweekly, start:'2026-11-04T09:00', end:'2026-11-04T10:00' }).exceptions, ['2026-12-02']);
+  assert.deepStrictEqual(moveOccurrenceKeys(before, { ...before, start:'2026-11-02T15:00', end:'2026-11-02T16:00' }),
+    { exceptions:['2026-11-16'], doneOn:{ '2026-11-02': 111 } });
+  // 매달 31일 → 30일: 2월 회차(28일)는 같은 번째 회차(2월 28일)로
+  const monthly = { id:'m', start:'2027-01-31', end:'2027-01-31', allDay:true, repeat:'monthly', exceptions:['2027-02-28', '2027-03-31'], doneOn:{} };
+  assert.deepStrictEqual(moveOccurrenceKeys(monthly, { ...monthly, start:'2027-01-30', end:'2027-01-30' }).exceptions, ['2027-02-28', '2027-03-30']);
+  // 반복 종류나 간격이 바뀌면 회차를 맞출 수 없으니 그대로 둡니다. 회차가 아닌 날짜도 그대로 둡니다.
+  assert.deepStrictEqual(moveOccurrenceKeys(before, { ...after, repeat:'daily' }).exceptions, ['2026-11-16']);
+  assert.deepStrictEqual(moveOccurrenceKeys(before, { ...after, exceptions:['2026-11-05'] }).exceptions, ['2026-11-05']);
+}
+
 console.log('recurrence tests passed');

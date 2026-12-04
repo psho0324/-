@@ -8,7 +8,7 @@
   window.addEventListener('error', (e) => reportScreenError('screen', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => reportScreenError('promise', e.reason));
 
-  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange } = window.Recurrence;
+  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, moveOccurrenceKeys } = window.Recurrence;
   const $ = (sel, root = document) => root.querySelector(sel);
 
   const COLORS = ['#3b82f6', '#ef4444', '#22a06b', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
@@ -2187,6 +2187,13 @@
 
     if (!$('#ev-done-row').hidden && editing.occDate && $('#ev-done').checked !== isDoneOn(obj, editing.occDate)) {
       setOccDone(obj, editing.occDate, $('#ev-done').checked);
+    }
+
+    // 반복의 시작 요일·날짜를 옮기면 지운 회차와 완료 표시도 같은 번째 회차로 옮깁니다.
+    if (editing.ev && isRepeating(editing.ev) && repeat !== 'none') {
+      const moved = moveOccurrenceKeys(editing.ev, obj);
+      obj.exceptions = moved.exceptions;
+      obj.doneOn = moved.doneOn;
     }
 
     // 비반복 일정의 날짜를 편집해 옮겨도 완료 표시를 새 날짜로 옮깁니다.
