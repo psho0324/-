@@ -570,6 +570,16 @@
       if (out.repeat !== 'none') until = last;
       else { date = startDay; rangeEnd = last; }
     }
+    // 기간 + 시각 하나 = 기간 안에 매일 그 시각(0.1.8). "12월 24일부터 26일까지 10시 학회", "다음 주 월~금 9시 출근",
+    // "내일부터 3일간 9시 교육". 하루뿐이면 일정 하나입니다. 양 끝에 시각을 따로 쓴 경우는 위의 시간 범위 검사에서 막습니다.
+    // 주말과 월초·월중·월말은 그 기간의 어느 날인지 알 수 없어 지금처럼 막습니다.
+    if (rangeEnd && startMin != null && force !== 'todo' && !out.invalid) {
+      const fuzzyPeriod = periodDays && date && +date === +periodDays[0] && +rangeEnd === +periodDays[1];
+      if (weekendRange) invalid('주말 중 어느 날인지 알 수 없어요. “토요일 3시 …”처럼 요일로 입력해 주세요.');
+      else if (fuzzyPeriod) invalid('월초·월중·월말에 시각을 붙이면 어느 날인지 알 수 없어요. “5일 3시 …”처럼 날짜를 넣거나, 기간 안에 매일이면 “1일부터 10일까지 3시 …”처럼 입력해 주세요.');
+      else if (+rangeEnd === +date) rangeEnd = null;
+      else { out.repeat = 'daily'; out.repeatInterval = 1; until = rangeEnd; rangeEnd = null; }
+    }
     // 반복의 첫 회차: "매주 금요일"은 시작일 이후 첫 금요일, "매달 15일"은 시작일 이후 첫 15일
     if (out.repeat !== 'none' && !out.invalid) {
       let base = date || today;
@@ -585,12 +595,6 @@
     }
     const hasTime = startMin != null;
     if (weekendDay && !hasTime) out.allDay = true; // 주말은 일정이면 종일(할 일이면 그날 마감)
-    if (weekendRange && rangeEnd && hasTime && force !== 'todo') {
-      invalid('주말 중 어느 날인지 알 수 없어요. “토요일 3시 …”처럼 요일로 입력해 주세요.');
-    }
-    if (rangeEnd && hasTime && force !== 'todo') {
-      invalid('기간 안에 매일 하는 일정이면 “매일”을 넣어 주세요. 예: “오늘부터 1월 1일까지 매일 7시 기상”.');
-    }
 
     // ---- 제목 정리: 남은 조사·연결 기호 제거
     let title = rest

@@ -315,6 +315,11 @@ async function scenario(name, fixture, run, native = false) {
     assert(preview.startsWith('일정') && preview.includes('매주 평일 반복'), 'One-letter weekday range preview: ' + preview);
     const shift = (await saved()).events.find(e => e.title === 'Synthetic shift');
     assert.deepEqual([shift.start, shift.repeat, shift.repeatWeekdays], ['2026-11-04T09:00', 'weekly', [1, 2, 3, 4, 5]]);
+    // 0.1.8: 기간 + 시각 하나는 기간 안에 매일 그 시각이에요. 12/4까지는 "매일"을 넣으라고 막았어요.
+    preview = await add('12월 24일부터 26일까지 10시 Synthetic conference');
+    assert(preview.startsWith('일정') && preview.includes('매일 반복'), 'Range with one time preview: ' + preview);
+    const conf = (await saved()).events.find(e => e.title === 'Synthetic conference');
+    assert.deepEqual([conf.start, conf.repeat, conf.repeatInterval, conf.repeatUntil], ['2026-12-24T10:00', 'daily', 1, '2026-12-26']);
   });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
