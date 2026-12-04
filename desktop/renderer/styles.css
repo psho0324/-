@@ -279,6 +279,10 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .tg-event .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-event .time { font-size: 11px; color: var(--muted); }
 .tg-event.done { opacity: 0.6; }
+/* 체크하지 않은 지난 일정: 흐리게 보여 주고, 체크하면 완료 표시로 바뀝니다. */
+.chip.past, .tg-event.past { opacity: 0.5; }
+.chip.past:hover, .tg-event.past:hover { opacity: 0.8; }
+.dot.past, .dot-ev.past { opacity: 0.45; }
 .tg-event.done .t { text-decoration: line-through; }
 .now-line {
   position: absolute; left: 0; right: 0; height: 0;

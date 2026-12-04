@@ -390,9 +390,10 @@
   function isLateOcc(o, info = backlogInfo()) {
     return !isRepeating(o.ev) && o.start < info.today && o.end <= info.today && fmtDate(o.start) >= info.since && !isOccDone(o.ev, o);
   }
+  // 체크하지 않은 지난 일정도 달력에 흐리게 보여 줍니다(홈의 '밀린 할 일'에도 그대로 남아요).
   const calOccs = (days) => {
     const info = backlogInfo();
-    return occurrencesForDays(days).filter((o) => !isLateOcc(o, info));
+    return occurrencesForDays(days).map((o) => (isLateOcc(o, info) ? { ...o, late: true } : o));
   };
 
   // 밀린 일 목록 (날짜 오래된 순). ignoreFilter=true면 카테고리 필터를 무시(홈).
@@ -639,8 +640,8 @@
     const repeating = o.ev.repeat && o.ev.repeat !== 'none';
     const name = (repeating ? '↻ ' : '') + (o.ev.title || '(제목 없음)');
     const el = h('div', {
-      class: 'chip' + (solid ? ' solid' : '') + (isOccDone(o.ev, o) ? ' done' : ''),
-      title: o.ev.title || '',
+      class: 'chip' + (solid ? ' solid' : '') + (isOccDone(o.ev, o) ? ' done' : '') + (o.late ? ' past' : ''),
+      title: (o.ev.title || '') + (o.late ? ' · 지난 일정(아직 체크하지 않음)' : ''),
       onclick: (e) => {
         e.stopPropagation();
         openEventDialog(o.ev, { occDate: fmtDate(o.start) });
@@ -698,7 +699,7 @@
     for (const day of days) {
       const k = fmtDate(day);
       const dots = [
-        ...dayOccs(occs, day).map((o) => ({ c: evColor(o.ev) })),
+        ...dayOccs(occs, day).map((o) => ({ c: evColor(o.ev), past: !!o.late })),
         ...projectsForDay(day).map((p) => ({ c: catById(p.categoryId)?.color || UNCAT_COLOR })),
         ...todosForDay(day).map((t) => ({ c: catById(todoCatId(t))?.color || 'var(--muted)', todo: true })),
       ];
@@ -712,7 +713,7 @@
       h('div', { class: 'cell-top' }, h('div', { class: 'num' + wk + (hol ? ' hol' : ''), text: String(day.getDate()) })),
       h('div', { class: 'dots' },
         dots.slice(0, 3).map((d) => {
-          const dot = h('i', { class: 'dot' + (d.todo ? ' todo' : '') });
+          const dot = h('i', { class: 'dot' + (d.todo ? ' todo' : '') + (d.past ? ' past' : '') });
           dot.style.setProperty('--c', d.c);
           return dot;
         }),
@@ -877,8 +878,8 @@
       for (const it of items) {
         const ev = it.o.ev;
         const el = h('div', {
-          class: 'tg-event' + (isPoint(ev) ? ' point-event' + (it.s > 24 * 60 - 50 ? ' point-late' : '') : '') + (isOccDone(ev, it.o) ? ' done' : ''),
-          title: ev.title || '',
+          class: 'tg-event' + (isPoint(ev) ? ' point-event' + (it.s > 24 * 60 - 50 ? ' point-late' : '') : '') + (isOccDone(ev, it.o) ? ' done' : '') + (it.o.late ? ' past' : ''),
+          title: (ev.title || '') + (it.o.late ? ' · 지난 일정(아직 체크하지 않음)' : ''),
           style: {
             top: `${(it.s / 60) * HOUR_H}px`,
             height: `${Math.max(16, ((it.e - it.s) / 60) * HOUR_H - 2)}px`,
@@ -1458,7 +1459,7 @@
 
     // 점 표시: 일정 / 할 일(마감) / 목표일. 홈은 필터와 상관없이 전체를 봅니다.
     const info = backlogInfo();
-    const occs = occurrencesForDays(days, true).filter((o) => !isLateOcc(o, info));
+    const occs = occurrencesForDays(days, true).map((o) => (isLateOcc(o, info) ? { ...o, late: true } : o));
     const todoDays = new Set(data.todos.filter((t) => !t.done && t.due && t.due >= info.todayKey).map((t) => t.due));
     const goalDays = new Set(data.projects.filter((p) => p.status !== 'done' && p.due).map((p) => p.due));
     const todayKey = fmtDate(new Date());
@@ -1469,7 +1470,8 @@
     for (const d of days) {
       const key = fmtDate(d);
       const dots = [];
-      if (dayOccs(occs, d).length) dots.push(h('i', { class: 'dot-ev' }));
+      const evs = dayOccs(occs, d);
+      if (evs.length) dots.push(h('i', { class: 'dot-ev' + (evs.every((o) => o.late) ? ' past' : '') }));
       if (todoDays.has(key)) dots.push(h('i', { class: 'dot-td' }));
       if (goalDays.has(key)) dots.push(h('i', { class: 'dot-gl' }));
       grid.append(h('button', {
