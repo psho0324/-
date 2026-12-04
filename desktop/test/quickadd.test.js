@@ -263,7 +263,7 @@ t('이번주 목~금 휴가', { start: '2026-11-05', end: '2026-11-06', title: '
 blocked('월~금 출근', '여러 요일'); // 주를 안 붙이면 반복인지 기간인지 몰라 그대로 막음
 // 달 마지막 날·연말
 t('말일까지 보고서', { kind: 'todo', date: '2026-11-30', title: '보고서' });
-t('월말 정산', { kind: 'event', allDay: true, start: '2026-11-21', end: '2026-11-30', title: '정산' }); // 12/4 결정 (d): 월말 = 21일~말일
+t('월말 정산', { kind: 'todo', date: '2026-11-30', periodStart: '2026-11-21', start: null, title: '정산' }); // 12/4 결정 (d): 월말 = 21일~말일, 통합 R6: 지정 없으면 말일 마감 할 일
 t('이번 달 말까지 보고서', { date: '2026-11-30', title: '보고서' });
 t('다음달 말일 카드값', { date: '2026-12-31', title: '카드값' });
 t('연말까지 정리', { date: '2026-12-31', title: '정리' });
@@ -378,27 +378,40 @@ blocked('12월 5일까지 3일간 교육', '시작 날짜');      // 끝 날짜�
 blocked('0일간 휴가', '1~366일');
 t('3일 뒤 회의', { kind: 'todo', date: '2026-11-07', title: '회의' });   // "뒤"는 날짜 그대로
 // ---- 12/4 결정 (d) 월초(초순·상순) 1~10일, 월중(중순) 11~20일, 월말(하순) 21일~말일 (표준국어대사전)
-// 일정이면 그 기간 종일, 할 일이면 마지막 날 마감(주말 규칙과 같음). 이미 시작한 기간은 오늘부터, 다 지났으면 다음 달.
-t('11월 말 마감', { kind: 'event', allDay: true, start: '2026-11-21', end: '2026-11-30', title: '마감' });
-t('11월 말까지 보고서', { kind: 'todo', date: '2026-11-30', title: '보고서' });
+// 통합 R6: 일정인지 할 일인지 지정이 없으면 마지막 날이 마감인 할 일(periodStart에 기간 첫날을 함께 줌).
+// "종일"을 붙이거나 "일정:"으로 지정하면 그 기간 종일 일정. 이미 시작한 기간은 오늘부터, 다 지났으면 다음 달.
+t('11월 말 마감', { kind: 'todo', date: '2026-11-30', periodStart: '2026-11-21', start: null, end: null, title: '마감' });
+t('11월 말까지 보고서', { kind: 'todo', date: '2026-11-30', periodStart: undefined, title: '보고서' });
 t('할 일: 11월 말 마감', { kind: 'todo', date: '2026-11-30', title: '마감' });
-t('다음달 초 정산', { kind: 'event', allDay: true, start: '2026-12-01', end: '2026-12-10', title: '정산' });
-t('익월 초 정산', { kind: 'event', start: '2026-12-01', end: '2026-12-10', title: '정산' });
-t('다음 달 중순 출장', { start: '2026-12-11', end: '2026-12-20', title: '출장' });
-t('다음달 말 이사', { start: '2026-12-21', end: '2026-12-31', title: '이사' });
-t('12월 하순 휴가', { start: '2026-12-21', end: '2026-12-31', title: '휴가' });
-t('2월 말 마감', { start: '2027-02-21', end: '2027-02-28', title: '마감' });
-t('10월 초 여행', { start: '2027-10-01', end: '2027-10-10', title: '여행' });           // 올해 것은 지남
-t('월초 점검', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-10', title: '점검' }); // 이미 시작했으면 오늘부터
-t('이번 달 초 점검', { start: '2026-11-04', end: '2026-11-10', title: '점검' });
-t('월중 회의', { start: '2026-11-11', end: '2026-11-20', title: '회의' });
-t('상순 점검', { start: '2026-11-04', end: '2026-11-10', title: '점검' });
+t('일정: 11월 말 마감', { kind: 'event', allDay: true, start: '2026-11-21', end: '2026-11-30', title: '마감' });
+t('11월 말 종일 마감', { kind: 'event', allDay: true, start: '2026-11-21', end: '2026-11-30', title: '마감' });
+t('다음달 초 정산', { kind: 'todo', date: '2026-12-10', periodStart: '2026-12-01', title: '정산' });
+t('익월 초 정산', { kind: 'todo', date: '2026-12-10', periodStart: '2026-12-01', title: '정산' });
+t('다음 달 중순 출장', { kind: 'todo', date: '2026-12-20', periodStart: '2026-12-11', title: '출장' });
+t('다음달 말 이사', { kind: 'todo', date: '2026-12-31', periodStart: '2026-12-21', title: '이사' });
+t('12월 하순 휴가', { kind: 'todo', date: '2026-12-31', periodStart: '2026-12-21', title: '휴가' });
+t('2월 말 마감', { kind: 'todo', date: '2027-02-28', periodStart: '2027-02-21', title: '마감' });
+t('10월 초 여행', { kind: 'todo', date: '2027-10-10', periodStart: '2027-10-01', title: '여행' });   // 올해 것은 지남
+t('월초 점검', { kind: 'todo', date: '2026-11-10', periodStart: '2026-11-04', title: '점검' });     // 이미 시작했으면 오늘부터
+t('이번 달 초 점검', { kind: 'todo', date: '2026-11-10', periodStart: '2026-11-04', title: '점검' });
+t('월중 회의', { kind: 'todo', date: '2026-11-20', periodStart: '2026-11-11', title: '회의' });
+t('상순 점검', { kind: 'todo', date: '2026-11-10', periodStart: '2026-11-04', title: '점검' });
+t('초순 점검', { kind: 'todo', date: '2026-11-10', title: '점검' });
+t('하순 점검', { kind: 'todo', date: '2026-11-30', periodStart: '2026-11-21', title: '점검' });
+// 종일·일정으로 지정하면 지금처럼 기간 종일 일정
+t('월초 종일 점검', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-10', title: '점검' });
+t('종일 다음 달 중순 출장', { kind: 'event', allDay: true, start: '2026-12-11', end: '2026-12-20', title: '출장' });
+t('일정: 다음달 말 이사', { kind: 'event', allDay: true, start: '2026-12-21', end: '2026-12-31', title: '이사' });
+t('일정: 12월 하순 휴가', { kind: 'event', allDay: true, start: '2026-12-21', end: '2026-12-31', title: '휴가' });
+// 기간에 시각을 붙이면 지금처럼 막음(매일인지 알 수 없음). 주말은 지금처럼 이틀 종일 일정
+blocked('다음달 초 3시 정산', '매일');
+t('주말 장보기', { kind: 'event', allDay: true, start: '2026-11-07', end: '2026-11-08', periodStart: undefined });
 t('중순까지 보고서', { kind: 'todo', date: '2026-11-20', title: '보고서' });
 t('다음달 초부터 휴직', { date: '2026-12-01', title: '휴직' });
 t('다음달 말일 카드값', { date: '2026-12-31', title: '카드값' });                      // 말일은 그대로 하루
 { // 11/15에는 월초가 다 지나 다음 달 초
   const r = parse('월초 점검', new Date(2026, 10, 15, 9, 0), cats);
-  assert.deepStrictEqual([r.start, r.end], ['2026-12-01', '2026-12-10']); n++;
+  assert.deepStrictEqual([r.kind, r.periodStart, r.date], ['todo', '2026-12-01', '2026-12-10']); n++;
 }
 blocked('매달 초 정산', '기간으로 반복');
 blocked('매월 중순 점검', '기간으로 반복');

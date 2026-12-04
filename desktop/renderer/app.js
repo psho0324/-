@@ -1717,7 +1717,9 @@
     if (state.quickKind === 'auto' || r.kind === state.quickKind) return r;
     if (state.quickKind === 'event') {
       const d = r.date || fmtDate(new Date());
-      return { ...r, kind: 'event', date: d, allDay: true, timeType: 'allDay', start: d, end: d };
+      // 월초·월중·월말처럼 기간에서 나온 할 일은 그 기간 종일 일정이 됩니다.
+      const from = r.periodStart && r.periodStart <= d ? r.periodStart : d;
+      return { ...r, kind: 'event', date: from, allDay: true, timeType: 'allDay', start: from, end: d };
     }
     // 종일 반복 일정은 반복 할 일이 됩니다(첫 회차가 시작일). 시각이 있으면 일정으로만 만들어요.
     if (r.start && !r.allDay) return { ...r, invalid: true, error: '시간을 지정한 내용은 일정으로 저장해 주세요. 할 일로 바꾸려면 시각을 지워 주세요.' };

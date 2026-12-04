@@ -235,14 +235,35 @@ async function scenario(name, fixture, run, native = false) {
     const weekend = await page.locator('#quickPreview').textContent();
     assert(weekend.includes('12/5') && weekend.includes('12/6') && weekend.includes('종일'), 'Weekend not read as Sat–Sun: ' + weekend);
     assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'A read weekend must not warn');
-    // 월초 = 1~10일(이미 시작했으면 오늘부터). 연초는 기준이 애매해 경고만 합니다.
+    // 월초 = 1~10일(이미 시작했으면 오늘부터). 지정이 없으면 10일 마감 할 일, 종일·일정이면 기간 종일 일정.
     await page.locator('#quickInput').fill('월초 Synthetic groceries');
     const monthStart = await page.locator('#quickPreview').textContent();
-    assert(monthStart.includes('12/2') && monthStart.includes('12/10') && monthStart.includes('종일'), '월초 not read as the 1st-10th: ' + monthStart);
+    assert(monthStart.startsWith('할 일') && monthStart.includes('12/10') && !monthStart.includes('종일'), '월초 not a task due on the 10th: ' + monthStart);
     assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'A read 월초 must not warn');
+    await page.locator('#quickInput').fill('월초 종일 Synthetic groceries');
+    const allDayStart = await page.locator('#quickPreview').textContent();
+    assert(allDayStart.startsWith('일정') && allDayStart.includes('12/2') && allDayStart.includes('12/10') && allDayStart.includes('종일'), '월초 종일 not the 1st-10th: ' + allDayStart);
+    await page.locator('#quickInput').fill('월초 Synthetic groceries');
+    await page.locator('[data-qkind="event"]').click();
+    const toggled = await page.locator('#quickPreview').textContent();
+    assert(toggled.includes('12/2') && toggled.includes('12/10') && toggled.includes('종일'), 'Switching 월초 to an event lost the period: ' + toggled);
+    await page.locator('[data-qkind="auto"]').click();
     await page.locator('#quickInput').fill('연초 Synthetic groceries');
     assert(!(await page.locator('#quickOk').isDisabled()), 'An unread word must warn, not block');
     assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.');
+    // 일정으로 바꿔 저장하면 기간 종일 일정, 지정 없이 저장하면 말일 마감 할 일
+    await page.locator('#quickInput').fill('월중 Synthetic period event');
+    await page.locator('[data-qkind="event"]').click();
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).events || []).some(e => e.title === 'Synthetic period event'));
+    const pe = (await saved()).events.find(e => e.title === 'Synthetic period event');
+    assert.deepEqual([pe.allDay, pe.start, pe.end, 'periodStart' in pe], [true, '2026-12-11', '2026-12-20', false]);
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('월말 Synthetic period task');
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data')).todos || []).some(t => t.title === 'Synthetic period task'));
+    const pt = (await saved()).todos.find(t => t.title === 'Synthetic period task');
+    assert.deepEqual([pt.due, 'periodStart' in pt, 'repeat' in pt], ['2026-12-31', false, false]);
   });
   await scenario('Quick add makes untimed repeats repeating tasks and reads 월수금·평일마다·말일', blank(), async page => {
     await page.clock.setFixedTime(new Date('2026-11-04T14:00:00+09:00')); // 수요일, 이번 달은 30일까지

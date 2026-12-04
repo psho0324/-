@@ -303,8 +303,10 @@
       const ld = rest.match(/(^|\s)(?:말일|마지막\s*날)(?:\s*(?:까지|에))?(?=\s|$)/);
       if (ld) { lastDay = true; rest = rest.slice(0, ld.index) + ' ' + rest.slice(ld.index + ld[0].length); }
     }
+    let periodDays = null; // 월초·월중·월말로 읽은 기간 [첫날, 마지막 날]
     // ---- 월초(초순·상순) 1~10일, 월중(중순) 11~20일, 월말(하순) 21일~말일 (표준국어대사전의 초순·중순·하순)
-    // 일정이면 그 기간 종일, 할 일이면 마지막 날 마감(주말 규칙과 같음). 이미 시작한 기간은 오늘부터,
+    // 일정인지 할 일인지 지정이 없으면 마지막 날이 마감인 할 일, "종일"을 붙이거나 일정으로 지정하면 그 기간 종일 일정
+    // (주말은 지정이 없으면 이틀 종일 일정 그대로). 이미 시작한 기간은 오늘부터,
     // 달을 쓰지 않았거나 "N월"로 쓴 기간이 다 지났으면 다음 기간(다음 달·내년)으로 읽습니다.
     // "말일"은 그 달 마지막 날 하루, 연초와 "이번달"만 쓴 경우는 기준이 애매해 경고만 합니다.
     {
@@ -323,8 +325,11 @@
         }
         if (!b) invalid();
         else {
-          if (out.repeat !== 'none' && !/^\s*(까지|부터)/.test(rest.slice(pm.index + pm[0].length))) invalid(PERIOD_REPEAT);
-          putRange(pm, b[0] < day0 && b[1] >= day0 ? day0 : b[0], b[1]);
+          const single = /^\s*(까지|부터)/.test(rest.slice(pm.index + pm[0].length));
+          if (out.repeat !== 'none' && !single) invalid(PERIOD_REPEAT);
+          const from = b[0] < day0 && b[1] >= day0 ? day0 : b[0];
+          if (!single) periodDays = [from, b[1]];
+          putRange(pm, from, b[1]);
         }
       }
     }
@@ -590,7 +595,9 @@
     if (repeatDays) out.repeatWeekdays = repeatDays;
     if (lastDay) out.repeatLastDay = true;
     // 시각 없는 반복은 반복 할 일, 시각이 있거나 종일인 반복은 일정입니다(12/4 결정).
-    out.kind = force || (out.allDay || hasTime || rangeEnd ? 'event' : 'todo');
+    // 월초·월중·월말 기간 하나만 있으면 지정이 없을 때 마지막 날 마감 할 일입니다(종일·시각이 있으면 일정).
+    const periodSpan = !!(periodDays && date && rangeEnd && +date === +periodDays[0] && +rangeEnd === +periodDays[1]);
+    out.kind = force || (out.allDay || hasTime || (rangeEnd && !periodSpan) ? 'event' : 'todo');
     if (out.kind === 'event') {
       let d = date || today;
       // 자정을 넘긴 새벽(5시 전)에 날짜 없이(또는 "오늘") "밤 12시·1~4시"를 쓰면, 그 시각이 아직 지나지 않았을 때는
@@ -621,6 +628,7 @@
       // 할 일은 마감일 하나: 기간이면 끝 날짜가 마감일입니다. 반복 할 일은 첫 회차가 마감일(시작일)입니다.
       const due = rangeEnd || date;
       out.date = due ? key(due) : null;
+      if (periodSpan) out.periodStart = key(date); // 일정으로 바꾸면 이 날부터 마감일까지 종일 일정
       if (until) out.repeatUntil = key(until);
     }
     return out;
