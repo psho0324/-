@@ -35,9 +35,14 @@ test('AGENTS.md holds work rules, release procedure, folder layout and test comm
     assert.ok(text.includes(folder), 'missing folder: ' + folder);
 });
 
-test('CLAUDE.md only imports AGENTS.md', () => {
+// 12/4 통합 결정: CLAUDE.md는 첫 줄에서 AGENTS.md를 불러오고, main에 12/3 추가된 작업 지침도 함께 둡니다.
+// 배포 승인 문장은 AGENTS.md에만 있어야 합니다(아래 검사).
+test('CLAUDE.md imports AGENTS.md first and keeps the 12/3 work guidance', () => {
   assert.ok(exists('CLAUDE.md'), 'CLAUDE.md is missing');
-  assert.equal(read('CLAUDE.md').trim(), '@AGENTS.md');
+  const text = read('CLAUDE.md');
+  assert.equal(text.split('\n')[0], '@AGENTS.md', 'CLAUDE.md must import AGENTS.md on its first line');
+  for (const heading of ['## 절대 규칙', '## 작업 방식', '## 문서 갱신'])
+    assert.ok(text.includes(heading), 'CLAUDE.md lost the 12/3 guidance section: ' + heading);
 });
 
 test('README, SETUP and CHANGES point to AGENTS.md instead of repeating the release rule', () => {
