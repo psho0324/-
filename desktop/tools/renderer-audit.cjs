@@ -432,6 +432,36 @@ async function scenario(name, fixture, run, native = false) {
     const plain = (await saved()).find(t => t.title === 'Synthetic rent');
     assert.deepEqual(['repeatInterval','repeatUntil','repeatWeekdays','repeatLastDay'].filter(k => k in plain), []);
   });
+  await scenario('Moving a repeating task start moves its per-day completions the way events do', {
+    ...blank(), settings:{taskTrackingSince:'2026-11-01'},
+    todos:[
+      {id:'d1',title:'Synthetic daily walk',due:'2026-11-02',repeat:'daily',repeatInterval:1,done:false,priority:1,doneOn:{'2026-11-03':1794000000000}},
+      {id:'w1',title:'Synthetic MWF drill',due:'2026-11-02',repeat:'weekly',repeatInterval:1,repeatWeekdays:[1,3,5],done:false,priority:1,
+        doneOn:{'2026-11-04':1794000000001,'2026-11-09':1794000000002}},
+    ],
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-04T09:00:00+09:00')); // 수요일
+    const saved = (id) => page.evaluate((id) => JSON.parse(localStorage.getItem('planner-data')).todos.find(t => t.id === id), id);
+    // 매일: 11/4 회차에서 열어 그 날 완료를 체크하고 시작일을 하루 미룸 → 체크는 원래 회차에 붙은 뒤 같은 번째 회차로 옮겨짐
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    await page.locator('.cell[data-date="2026-11-04"] .chip', {hasText:'Synthetic daily walk'}).click();
+    await page.locator('#td-done').check();
+    await page.locator('#td-due').fill('2026-11-05');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos[0].due === '2026-11-05');
+    const daily = await saved('d1');
+    assert.deepEqual(Object.keys(daily.doneOn).sort(), ['2026-11-06', '2026-11-07'], 'Daily completions must follow the moved start');
+    assert.equal(daily.doneOn['2026-11-06'], 1794000000000, 'Moved completion keeps its time');
+    // 월수금: 시작일을 다음 주 월요일로 → 요일마다 같은 번째 회차로
+    await page.locator('[data-nav="todos"]').click();
+    await page.locator('#todoList .todo-title', {hasText:'Synthetic MWF drill'}).click();
+    await page.locator('#td-due').fill('2026-11-09');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos[1].due === '2026-11-09');
+    const mwf = await saved('w1');
+    assert.deepEqual(mwf.doneOn, {'2026-11-11':1794000000001, '2026-11-16':1794000000002}, 'Weekday completions must move per weekday');
+  });
   await scenario('All-day reminder options name the actual 09:00-based alert time', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
     await page.locator('[data-nav="calendar"]').click();
     await page.locator('#newEvent').click();

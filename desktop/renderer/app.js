@@ -2429,6 +2429,11 @@
     if (until && until < due) return showError('#td-error', '반복 종료일은 시작일보다 같거나 늦어야 해요.');
     const t = editingTodo || { id: uid(), createdAt: Date.now(), done: false, projectId: null };
     const wasRepeating = isRepeatingTodo(t);
+    // 열었던 회차의 완료 체크는 옮기기 전 반복 기준으로 먼저 적고, 그다음 일정처럼 같은 번째 회차로 옮깁니다.
+    if (repeating && wasRepeating && tdOccDate && todoOccursOn(t, tdOccDate) && isTodoDoneOn(t, tdOccDate) !== $('#td-done').checked) {
+      setTodoDoneOn(t, tdOccDate, $('#td-done').checked);
+    }
+    const before = wasRepeating ? { ...todoSeries(t), doneOn: isObj(t.doneOn) ? t.doneOn : {} } : null;
     Object.assign(t, {
       title,
       due,
@@ -2448,8 +2453,11 @@
       if (!isObj(t.doneOn)) t.doneOn = {};
       // 반복 할 일 자체는 완료 상태로 두지 않습니다(완료는 날짜마다).
       if (t.done) setTodoDone(t, false);
-      const occ = tdOccDate && wasRepeating && todoOccursOn(t, tdOccDate) ? tdOccDate : null;
-      if (occ && isTodoDoneOn(t, occ) !== $('#td-done').checked) setTodoDoneOn(t, occ, $('#td-done').checked);
+      if (before) {
+        const moved = moveOccurrenceKeys(before, { ...todoSeries(t), doneOn: t.doneOn });
+        t.doneOn = moved.doneOn;
+        if (Array.isArray(t.exceptions)) t.exceptions = moved.exceptions;
+      }
     } else {
       for (const k of ['repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'repeatLastDay']) delete t[k];
       if (!!t.done !== $('#td-done').checked) setTodoDone(t, $('#td-done').checked);
