@@ -6,6 +6,8 @@
 //   todo : date(마감일, 없으면 null)
 //   warning: 날짜처럼 보이지만 읽지 못해 제목에 남은 말(막지는 않고 미리보기에서 알림)
 (function (root) {
+  // 공휴일 이름(크리스마스·설날·추석…)은 앱의 공휴일 표(holidays.js)로 읽습니다. 화면에서는 holidays.js가 먼저 로드돼요.
+  const Holidays = typeof module !== 'undefined' && module.exports ? require('./holidays.js') : root.Holidays;
   const pad = (n) => String(n).padStart(2, '0');
   const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -67,6 +69,30 @@
     // 자정은 "오늘 자정까지 신청"처럼 대개 그날 마감이라 시각(다음 날 0시)으로 바꾸지 않습니다.
     rest = rest.replace(/(^|\s)정오(?=\s|$|에|까지|부터|[~～-])/g,
       (all, pre, at, str) => /\d(?:\s*시|:\d\d)\s*$/.test(str.slice(0, at)) ? all : `${pre}12시`);
+    // am/pm: 3pm → 오후 3시, 10:30am → 오전 10시 30분
+    rest = rest.replace(/(?<![\d.:])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?(?![a-z])/gi,
+      (all, h, mm, ap) => ` ${ap.toLowerCase() === 'a' ? '오전' : '오후'} ${h}시${mm ? ` ${mm}분` : ''}`);
+    // 한자어 숫자 날짜: 십이월 오일 → 12월 5일. "오일 교환"처럼 "월"이 없으면 바꾸지 않습니다.
+    const SINO = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 륙: 6, 칠: 7, 팔: 8, 구: 9 };
+    const sino = (word) => {
+      const w = word.replace(/\s+/g, '');
+      if (w === '유') return 6;
+      if (w === '시') return 10;
+      const i = w.indexOf('십');
+      if (i < 0) return SINO[w];
+      return (i ? SINO[w.slice(0, i)] : 1) * 10 + (w.slice(i + 1) ? SINO[w.slice(i + 1)] : 0);
+    };
+    rest = rest.replace(/(^|\s)(유|시|십\s*[일이]?|[일이삼사오육칠팔구])\s*월\s*((?:[이삼]\s*)?십\s*[일이삼사오육칠팔구]?|[일이삼사오육칠팔구])\s*일(?=\s|$|에|까지|부터)/g,
+      (all, pre, mo, d) => `${pre}${sino(mo)}월 ${sino(d)}일`);
+    // 지금부터 N분·N시간 뒤 → 그 날짜와 시각, "내일 이 시간" → 지금 시:분
+    rest = rest
+      .replace(/(?<![\d.])(\d{1,3})\s*시간(?:\s*(반)|\s*(\d{1,2})\s*분)?\s*(?:뒤|후)(?=\s|$|에|까지|부터)|(?<![\d.])(\d{1,4})\s*분\s*(?:뒤|후)(?=\s|$|에|까지|부터)/g,
+        (all, h, half, hm, onlyMin) => {
+          const mins = h != null ? Number(h) * 60 + (half ? 30 : Number(hm || 0)) : Number(onlyMin);
+          const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes() + mins);
+          return ` ${key(at)} ${pad(at.getHours())}:${pad(at.getMinutes())} `;
+        })
+      .replace(/(^|\s)이\s*시간(?!\s*(?:동안|대|만큼))(?=\s|$|에|까지|부터)/g, `$1${pad(now.getHours())}:${pad(now.getMinutes())}`);
     rest = rest
       // 주를 지정한 요일 범위는 기간입니다: 다음 주 월~수 → 다음주 월요일부터 다음주 수요일까지
       .replace(/(^|\s)(이번|다음|다다음)\s*주\s*([일월화수목금토])(?:\s*요일)?\s*[~～-]\s*([일월화수목금토])(?:\s*요일)?(?=\s|$|에|까지)/g,
@@ -136,6 +162,66 @@
         rest = rest.slice(0, w.index) + w[1] + text + tail;
       }
     }
+    // 날짜 기간 하나를 "A부터 B까지"로 바꿔 넣습니다. 뒤에 "까지"가 붙으면 B, "부터"가 붙으면 A 하나만 넣습니다.
+    const putRange = (match, from, to, keep = '') => {
+      const at = match.index + match[0].length;
+      const after = rest.slice(at).match(/^\s*(까지|부터)/);
+      const text = after ? key(after[1] === '까지' ? to : from)
+        : key(from) === key(to) ? key(from) : `${key(from)}부터 ${key(to)}까지`;
+      rest = rest.slice(0, match.index) + match[1] + text + keep + rest.slice(at);
+    };
+    const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // 이번 주 내내 = 오늘부터 이번 주 마지막 날까지(주말처럼 지난 날은 뺌), 다음 주 내내 = 그 주 전체. 주 시작일 설정을 따릅니다.
+    {
+      const ww = rest.match(/(^|\s)(이번|다음|다다음)\s*주\s*내내(?=\s|$|에|까지|부터)/);
+      if (ww) {
+        const first = addDays(day0, -((day0.getDay() - weekStart + 7) % 7) + { 이번: 0, 다음: 7, 다다음: 14 }[ww[2]]);
+        putRange(ww, first < day0 ? day0 : first, addDays(first, 6));
+      }
+    }
+    // 공휴일 이름: 양력 공휴일은 그 날짜, 음력 명절은 앱의 공휴일 표(2024~2035)로 찾습니다.
+    // 연도가 없으면 지나지 않은 가장 가까운 날. 표 밖의 해는 날짜로 읽지 않고 경고합니다.
+    let holidayWarning = null;
+    let lunarHoliday = false;
+    if (Holidays) {
+      const SOLAR = { 크리스마스이브: [12, 24], 성탄이브: [12, 24], 크리스마스: [12, 25], 성탄절: [12, 25], 신정: [1, 1], 삼일절: [3, 1],
+        어린이날: [5, 5], 현충일: [6, 6], 제헌절: [7, 17], 광복절: [8, 15], 개천절: [10, 3], 한글날: [10, 9] };
+      const LUNAR_NAME = { 설날: 'seol', 구정: 'seol', 설: 'seol', 추석: 'chuseok', 한가위: 'chuseok', 부처님오신날: 'buddha', 석가탄신일: 'buddha' };
+      const h = rest.match(new RegExp('(^|\\s)(?:(\\d{4})\\s*년\\s*)?(크리스마스\\s*이브|성탄\\s*이브|크리스마스|성탄절|신정|삼일절|어린이날|현충일|제헌절|광복절|개천절|한글날|' +
+        '설날|구정|설(?=\\s*(?:연휴|전날|다음\\s*날|당일))|추석|한가위|부처님\\s*오신\\s*날|석가\\s*탄신일)(?:\\s*(전날|다음\\s*날|당일|연휴))?(?=\\s|$|에|까지|부터)'));
+      if (h) {
+        const name = h[3].replace(/\s+/g, '');
+        const mod = (h[4] || '').replace(/\s+/g, '');
+        const lunarKey = LUNAR_NAME[name];
+        lunarHoliday = !!lunarKey;
+        const holidayBreak = mod === '연휴' && (lunarKey === 'seol' || lunarKey === 'chuseok'); // 설·추석 연휴 = 전날~다음날
+        const shift = { 전날: -1, 다음날: 1 }[mod] || 0;
+        const daysIn = (y) => {
+          let base;
+          if (lunarKey) {
+            const k = Holidays.lunar(y, lunarKey);
+            if (!k) return null;
+            const [yy, mm, dd] = k.split('-').map(Number);
+            base = new Date(yy, mm - 1, dd);
+          } else base = new Date(y, SOLAR[name][0] - 1, SOLAR[name][1]);
+          return holidayBreak ? [addDays(base, -1), addDays(base, 1)] : [addDays(base, shift), addDays(base, shift)];
+        };
+        let found = null;
+        if (h[2]) found = daysIn(Number(h[2]));
+        else for (let y = day0.getFullYear(); y <= day0.getFullYear() + 1 && !found; y++) {
+          const d = daysIn(y);
+          if (d && d[1] >= day0) found = d;
+        }
+        if (found) {
+          const from = !h[2] && found[0] < day0 ? day0 : found[0];
+          // 연휴가 없는 양력 공휴일의 "연휴"는 제목에 남깁니다.
+          putRange(h, from, found[1], mod === '연휴' && !holidayBreak ? ' 연휴' : '');
+        } else {
+          const years = Holidays.LUNAR_YEARS || [];
+          holidayWarning = `“${h[3]}” 날짜는 공휴일 표에 있는 ${Math.min(...years)}~${Math.max(...years)}년만 읽을 수 있어요. 날짜를 직접 입력해 주세요.`;
+        }
+      }
+    }
     const W = '([일월화수목금토])\\s*요일';
     const R_END = '(?=\\s|$|에)';
     // 그 달의 N번째 요일: 첫째 주 월요일, 둘째 화요일, 마지막 주 금요일
@@ -180,6 +266,7 @@
       if (r.day != null) repeatDay = +r.day;
     }
     if (out.repeat !== 'none' && force === 'todo') invalid('반복은 일정으로만 만들 수 있어요. “할 일:”을 빼고 일정으로 추가해 주세요.');
+    if (lunarHoliday && out.repeat !== 'none') invalid('설날·추석 같은 음력 명절은 해마다 날짜가 바뀌어 반복으로 만들 수 없어요. 해마다 따로 추가해 주세요.');
     // "첫째 주 월요일"처럼 N번째 요일로 반복하는 방식은 저장할 수 없어 막습니다(한 번만 있는 날짜는 아래에서 읽음).
     if (out.repeat !== 'none' && new RegExp(`(?<![가-힣\\d])${NTH_DOW}`).test(rest)) {
       invalid('“첫째 주 월요일”처럼 N번째 요일로 반복하는 일정은 아직 만들 수 없어요. “매달 7일 …”처럼 날짜로 반복하거나 한 번씩 따로 추가해 주세요.');
@@ -354,6 +441,8 @@
       }
       // "연말 정산"은 날짜가 아니라 연말정산(세금)입니다.
       if ((g = grab(new RegExp(`(^|\\s)연말(?!\\s*정산)${SUF}`)))) return fixed(g, new Date(today.getFullYear(), 11, 31));
+      // "올해 말까지"는 12월 31일 마감. "까지" 없는 "올해 말"은 기간이 애매해 경고만 합니다.
+      if ((g = grab(/(^|\s)올해\s*말(?=\s*까지)/))) return fixed(g, new Date(today.getFullYear(), 11, 31));
       if ((g = grab(new RegExp(`(^|\\s)(다다음|다음)\\s*주${SUF}`)))) return fixed(g, addDays(today, g[2] === '다음' ? 7 : 14));
       if ((g = grab(/([일월화수목금토])\s*요일/))) { const dow = DOW.indexOf(g[1]); return { mark: g.mark, type: 'dow', at: (floor) => nextDow(dow, floor) }; }
       if ((g = grab(new RegExp(`(^|\\s)(\\d{1,2})[/.](\\d{1,2})(?!\\s*[시분\\d:])${SUF}`)))) { const mo = +g[2], d = +g[3]; return { mark: g.mark, type: 'md', at: (floor) => nextMD(mo, d, floor) }; }
@@ -431,8 +520,9 @@
     if ((date && !Number.isFinite(date.getTime())) || (dur != null && !Number.isFinite(dur))) invalid();
     if (out.invalid) { out.title = String(input || '').trim(); return out; }
     // 날짜처럼 보이지만 읽지 못한 말이 제목에 남았으면 막지는 않고 미리보기에서 알립니다.
-    const unread = title.match(/(^|\s)((?:이번|다음|다다음|저번|지난)\s*(?:주(?:말)?|달)|주말|말일|월말|월초|연말(?!\s*정산)|연초|\d+\s*일\s*(?:간|동안)|[일월화수목금토]요일|매일|매주|매달|매월|매년|격주|오늘|내일|모레|글피|어제|[월화수목금토일]{3,}|화목|월수|월금|수금|토일|월화|목금|금토|화수)(?=\s|$|에|까지|부터|마다)/);
-    if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
+    const unread = title.match(/(^|\s)((?:이번|다음|다다음|저번|지난)\s*(?:주(?:말)?|달)|주말|말일|월말|월초|연말(?!\s*정산)|올해\s*말|연초|\d+\s*일\s*(?:간|동안)|[일월화수목금토]요일|매일|매주|매달|매월|매년|격주|오늘|내일|모레|글피|어제|[월화수목금토일]{3,}|화목|월수|월금|수금|토일|월화|목금|금토|화수)(?=\s|$|에|까지|부터|마다)/);
+    if (holidayWarning) out.warning = holidayWarning;
+    else if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
     else if (fromOnly) out.warning = '“부터”만 있고 끝 날짜가 없어요. 기간이면 “…까지”도 넣어 주세요.';
     out.kind = force || (out.allDay || hasTime || out.repeat !== 'none' || rangeEnd ? 'event' : 'todo');
     if (out.kind === 'event') {

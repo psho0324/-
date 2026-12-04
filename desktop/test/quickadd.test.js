@@ -325,4 +325,51 @@ t('12월 3일부터 3박 4일 여행', { kind: 'event', allDay: true, start: '20
 t('3박 4일 여행', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-07', title: '여행' });
 t('할 일: 12월 3일부터 1박 2일 출장 정산', { kind: 'todo', date: '2026-12-04', title: '출장 정산' });
 blocked('3박 3일 여행', '박');
+
+// ---- 12/4 결정 (b) 더 읽는 표현 (기준 2026-11-04 수 14:00)
+// am/pm
+t('3pm 미팅', { kind: 'event', start: '2026-11-04T15:00', end: '2026-11-04T15:00', title: '미팅' });
+t('10:30am 회의', { start: '2026-11-04T10:30', title: '회의' });
+t('내일 12pm 점심', { start: '2026-11-05T12:00', title: '점심' });
+// 지금부터 N분·N시간 뒤
+t('30분 뒤 전화', { kind: 'event', start: '2026-11-04T14:30', end: '2026-11-04T14:30', timeType: 'point', title: '전화' });
+t('2시간 뒤 회의', { kind: 'event', start: '2026-11-04T16:00', title: '회의' });
+t('1시간 반 후 출발', { start: '2026-11-04T15:30', title: '출발' });
+tn('2시간 뒤 귀가', new Date(2026, 10, 4, 23, 10), '2026-11-05T01:10'); // 자정을 넘기면 다음 날
+// 내일 이 시간 = 지금 시:분
+t('내일 이 시간 알림', { kind: 'event', start: '2026-11-05T14:00', title: '알림' });
+// 올해 말: "까지"가 있으면 12/31 마감, 없으면 연말처럼 경고
+t('올해 말까지 정리', { kind: 'todo', date: '2026-12-31', title: '정리' });
+unread('올해 말 정리', '올해 말', { kind: 'todo', date: null });
+// 이번 주 내내 = 오늘부터 이번 주 마지막 날까지(주말 규칙처럼 지난 날은 빼고), 다음 주 내내 = 그 주 전체
+t('이번 주 내내 출장', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-07', title: '출장' });
+t('금주 내내 야근', { kind: 'event', start: '2026-11-04', end: '2026-11-07', title: '야근' });
+t('다음 주 내내 휴가', { kind: 'event', allDay: true, start: '2026-11-08', end: '2026-11-14', title: '휴가' });
+{ // 월요일 시작이면 주의 마지막 날은 일요일
+  const r = parse('이번 주 내내 출장', NOW, cats, { weekStart: 1 });
+  assert.deepStrictEqual([r.start, r.end], ['2026-11-04', '2026-11-08']);
+  const next = parse('다음 주 내내 휴가', NOW, cats, { weekStart: 1 });
+  assert.deepStrictEqual([next.start, next.end], ['2026-11-09', '2026-11-15']); n++;
+}
+// 한자어 숫자 날짜는 "월"과 "일"이 함께 있을 때만
+t('십이월 오일 행사', { kind: 'todo', date: '2026-12-05', title: '행사' });
+t('시월 이십오일 기념일', { date: '2027-10-25', title: '기념일' });
+t('삼월 삼십일일 마감', { date: '2027-03-31', title: '마감' });
+t('오일 교환', { kind: 'todo', title: '오일 교환', date: null, warning: undefined });
+// 공휴일 이름(앱의 공휴일 표). 연도가 없으면 지나지 않은 가장 가까운 날
+t('크리스마스 파티', { kind: 'todo', date: '2026-12-25', title: '파티' });
+t('크리스마스 이브 저녁 7시 파티', { start: '2026-12-24T19:00', title: '파티' });
+t('광복절 전날 여행', { kind: 'todo', date: '2027-08-14', title: '여행' });
+t('한글날까지 원고', { kind: 'todo', date: '2027-10-09', title: '원고' });
+t('설날 세배', { kind: 'todo', date: '2027-02-07', title: '세배' });
+t('추석 귀성', { kind: 'todo', date: '2027-09-15', title: '귀성' });
+t('추석 연휴 귀성', { kind: 'event', allDay: true, start: '2027-09-14', end: '2027-09-16', title: '귀성' });
+t('설 전날 장보기', { date: '2027-02-06', title: '장보기' });
+t('2026년 추석 성묘', { date: '2026-09-25', title: '성묘' });
+t('설명회 준비', { kind: 'todo', title: '설명회 준비', date: null, warning: undefined });
+unread('2036년 설날 여행', '2035', { kind: 'todo', date: null, title: '2036년 설날 여행' }); // 표(2024~2035) 밖
+{ // 2035년 추석이 지나면 다음 설날은 표 밖이라 경고
+  const r = parse('설날 세배', new Date(2035, 9, 1, 9, 0), cats);
+  assert.ok(!r.invalid && r.date === null && (r.warning || '').includes('2035'), JSON.stringify(r)); n++;
+}
 console.log(`\n${n} passed`);
