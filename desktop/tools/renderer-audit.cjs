@@ -91,6 +91,28 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#eventForm button[type="submit"]').click();
     assert(await page.locator('.chip.done', {hasText:'Completed synthetic event'}).count());
   });
+  await scenario('Editing an event or a task keeps fields this version does not know', {
+    ...blank(), settings:{taskTrackingSince:'2099-01-01'},
+    events:[{id:'f1',title:'Synthetic future event',start:'2026-11-11T10:00',end:'2026-11-11T11:00',repeat:'weekly',repeatInterval:1,exceptions:[],
+      futureField:{note:'synthetic'},futureList:[2,4]}],
+    todos:[{id:'t1',title:'Synthetic future task',due:'2026-11-11',done:false,priority:1,futureField:{note:'synthetic'}}],
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T09:00:00+09:00'));
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    await page.locator('.chip', {hasText:'Synthetic future event'}).first().click();
+    await page.locator('#ev-title').fill('Synthetic future event edited');
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].title.endsWith('edited'));
+    const ev = (await saved()).events[0];
+    assert.deepEqual([ev.futureField, ev.futureList], [{note:'synthetic'}, [2,4]], 'Unknown event fields were dropped: ' + JSON.stringify(ev));
+    await page.locator('.chip', {hasText:'Synthetic future task'}).first().click();
+    await page.locator('#td-title').fill('Synthetic future task edited');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos[0].title.endsWith('edited'));
+    assert.deepEqual((await saved()).todos[0].futureField, {note:'synthetic'}, 'Unknown task fields were dropped');
+  });
   await scenario('Turning repeat off after deleting the first occurrence keeps the event in calendar and search', {
     // 지난 비반복 일정은 '밀린 일'로 달력에서 빠지므로 실행 날짜와 무관하도록 추적 시작일을 미래로 둡니다.
     ...blank(), settings:{taskTrackingSince:'2099-01-01'},

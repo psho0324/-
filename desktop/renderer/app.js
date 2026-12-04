@@ -2179,6 +2179,8 @@
 
     const rem = $('#ev-reminder').value;
     const obj = {
+      // 이 버전이 모르는 칸(새 버전이 더한 반복 정보 등)은 그대로 둡니다. 아는 칸만 아래에서 덮어씁니다.
+      ...(editing.ev || {}),
       id: editing.ev?.id || uid(),
       title: $('#ev-title').value.trim(),
       memo: $('#ev-memo').value,
