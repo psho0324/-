@@ -155,4 +155,27 @@ const days = (occs) => occs.map((o) => fmtDate(o.start));
   assert.deepStrictEqual(days(occurrencesInRange({ ...mwf, repeat:'daily' }, new Date(2026,10,2), new Date(2026,10,5))), ['2026-11-02','2026-11-03','2026-11-04']);
 }
 
+// 매달 말일: repeat는 'monthly' 그대로 두고 repeatLastDay: true 칸을 더합니다(31일 반복으로 흉내 내지 않음).
+{
+  const end = { id:'eom', start:'2026-11-30', end:'2026-11-30', allDay:true, repeat:'monthly', repeatInterval:1, repeatLastDay:true };
+  assert.deepStrictEqual(days(occurrencesInRange(end, new Date(2026,10,1), new Date(2027,2,1))), ['2026-11-30','2026-12-31','2027-01-31','2027-02-28']);
+  assert.deepStrictEqual(days(occurrencesInRange(end, new Date(2028,1,1), new Date(2028,2,1))), ['2028-02-29']); // 윤년
+  assert.deepStrictEqual(days(occurrencesInRange({ ...end, repeatInterval:2 }, new Date(2026,10,1), new Date(2027,4,1))), ['2026-11-30','2027-01-31','2027-03-31']);
+  // 시각이 있는 일정, 종료일·예외
+  const timed = { id:'eom-t', start:'2026-11-30T18:00', end:'2026-11-30T19:00', repeat:'monthly', repeatLastDay:true, repeatUntil:'2027-03-31', exceptions:['2027-01-31'] };
+  const occ = occurrencesInRange(timed, new Date(2026,10,1), new Date(2027,11,1));
+  assert.deepStrictEqual(days(occ), ['2026-11-30','2026-12-31','2027-02-28','2027-03-31']);
+  assert.deepStrictEqual([occ[1].start.getHours(), occ[1].end - occ[1].start, occ[1].key], [18, 3600000, 'eom-t|2026-12-31']);
+  // 시작일이 말일이 아니어도 첫 회는 그 달 말일
+  assert.deepStrictEqual(days(occurrencesInRange({ ...end, start:'2026-11-15', end:'2026-11-15' }, new Date(2026,10,1), new Date(2027,0,1))), ['2026-11-30','2026-12-31']);
+  // 표시가 없거나 true가 아니면 예전처럼 시작 날짜(30일, 짧은 달은 그 달 마지막 날)
+  for (const flag of [undefined, false, 'yes', 1]) {
+    assert.deepStrictEqual(days(occurrencesInRange({ ...end, repeatLastDay: flag }, new Date(2026,11,1), new Date(2027,2,1))), ['2026-12-30','2027-01-30','2027-02-28']);
+  }
+  // 매달이 아닌 반복에서는 쓰지 않음
+  assert.deepStrictEqual(days(occurrencesInRange({ ...end, repeat:'yearly' }, new Date(2026,10,1), new Date(2028,0,1))), ['2026-11-30','2027-11-30']);
+  // 먼 미래도 바로 계산
+  assert.deepStrictEqual(days(occurrencesInRange(end, new Date(2035,3,1), new Date(2035,4,1))), ['2035-04-30']);
+}
+
 console.log('recurrence tests passed');

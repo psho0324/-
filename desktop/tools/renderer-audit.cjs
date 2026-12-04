@@ -257,6 +257,34 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#eventForm button[type="submit"]').click();
     assert((await page.locator('#ev-error').textContent()).includes('요일'), 'Empty weekday selection was saved');
   });
+  await scenario('The event editor repeats on the last day of every month', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T08:00:00+09:00'));
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events);
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#newEvent').click();
+    await page.locator('#ev-title').fill('Synthetic card bill');
+    await page.locator('#ev-allday').check();
+    await page.locator('#ev-start-date').fill('2026-11-10'); await page.locator('#ev-start-date').dispatchEvent('change');
+    assert(await page.locator('#ev-lastday-row').isHidden(), 'Month-end option shown without a monthly repeat');
+    await page.locator('#ev-repeat').selectOption('monthly');
+    assert(await page.locator('#ev-lastday-row').isVisible(), 'Month-end option missing for a monthly repeat');
+    await page.locator('#ev-lastday').check();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events.length === 1);
+    let ev = (await saved())[0];
+    // 첫 회는 이번 달(30일까지) 말일, 0.1.6은 시작 날짜(30일)에 보여 줍니다.
+    assert.deepEqual([ev.repeat, ev.repeatLastDay, ev.start, ev.end], ['monthly', true, '2026-11-30', '2026-11-30']);
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('11');
+    const on = async date => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:'Synthetic card bill'}).count();
+    assert.deepEqual([await on('2026-11-30'), await on('2026-12-30'), await on('2026-12-31')], [1, 0, 1]);
+    await page.locator(`.cell[data-date="2026-12-31"] .chip`, {hasText:'Synthetic card bill'}).click();
+    assert(await page.locator('#ev-lastday').isChecked(), 'Saved month-end option not shown');
+    await page.locator('#ev-lastday').uncheck();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeatLastDay' in JSON.parse(localStorage.getItem('planner-data')).events[0]));
+    ev = (await saved())[0];
+    assert.deepEqual([ev.repeat, ev.start], ['monthly', '2026-11-30']);
+  });
   await scenario('All-day reminder options name the actual 09:00-based alert time', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
     await page.locator('[data-nav="calendar"]').click();
     await page.locator('#newEvent').click();

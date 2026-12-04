@@ -2046,6 +2046,7 @@
     $('#ev-interval-unit').textContent = UNIT[rep] || '일';
     const startKey = $('#ev-start-date').value;
     $('#ev-weekdays-row').hidden = rep !== 'weekly';
+    $('#ev-lastday-row').hidden = rep !== 'monthly';
     $('#ev-weekdays-note').hidden = rep !== 'weekly' || !startKey || weekdayPicks($('#ev-weekdays')).includes(parseLocal(startKey).getDay());
 
     // 반복 일정은 끝나는 날짜 대신 "반복 종료일"을 쓰므로 종료 날짜는 시작일과 같게 고정
@@ -2120,6 +2121,7 @@
     $('#ev-end-time').value = et;
     $('#ev-repeat').value = ev?.repeat || 'none';
     setWeekdayPicks($('#ev-weekdays'), repeatWeekdays(ev) || (sd ? [parseLocal(sd).getDay()] : []));
+    $('#ev-lastday').checked = ev?.repeat === 'monthly' && ev.repeatLastDay === true;
     $('#ev-interval').value = ev?.repeatInterval || 1;
     $('#ev-until').value = ev?.repeatUntil || '';
     $('#ev-reminder').value = ev?.reminder == null ? '' : String(ev.reminder);
@@ -2157,6 +2159,9 @@
     const picks = $('#ev-repeat').value === 'weekly' ? weekdayPicks($('#ev-weekdays')) : null;
     if (picks && !picks.length) return showError('#ev-error', '반복할 요일을 하나 이상 골라 주세요.');
     if (picks && sd) sd = firstPickedDay(sd, picks);
+    // 매달 말일: 첫 회는 시작 날짜가 있는 달의 마지막 날(31일 반복으로 흉내 내지 않음)
+    const lastDay = $('#ev-repeat').value === 'monthly' && $('#ev-lastday').checked;
+    if (lastDay && sd) { const d = parseLocal(sd); sd = fmtDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
     // 반복 일정은 하루짜리 일정으로 저장 (끝나는 날짜는 "반복 종료일"이 정함)
     const point = !allDay && $('#ev-point').checked;
     const ed = point || $('#ev-repeat').value !== 'none' ? sd : ($('#ev-end-date').value || sd);
@@ -2222,6 +2227,8 @@
     // 시작 요일 하나뿐이면 요일 칸 없이 예전과 같은 매주 반복으로 저장합니다(0.1.6과 완전히 같음).
     if (picks && !(picks.length === 1 && picks[0] === parseLocal(sd).getDay())) obj.repeatWeekdays = picks;
     else delete obj.repeatWeekdays;
+    if (lastDay) obj.repeatLastDay = true;
+    else delete obj.repeatLastDay;
 
     if (!$('#ev-done-row').hidden && editing.occDate && $('#ev-done').checked !== isDoneOn(obj, editing.occDate)) {
       setOccDone(obj, editing.occDate, $('#ev-done').checked);

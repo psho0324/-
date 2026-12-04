@@ -10,6 +10,8 @@
 //   repeat: "none" | "daily" | "weekly" | "monthly" | "yearly",
 //   repeatInterval: 1,                 // N일/주/개월/년마다
 //   repeatUntil: "2026-12-31" | null,  // 이 날짜까지(포함)
+//   repeatWeekdays: [1, 3, 5],         // (0.1.7) weekly일 때 반복할 요일들. 없으면 시작 요일만
+//   repeatLastDay: true,               // (0.1.7) monthly일 때 매달 마지막 날
 //   exceptions: ["2026-11-01"],        // 건너뛸 회차(회차 시작 날짜)
 //   reminder: null | 0 | 5 | 10 ...    // 시작 N분 전 알림
 // }
@@ -42,6 +44,8 @@
         const ty = y + Math.floor(total / 12);
         const tm = ((total % 12) + 12) % 12;
         const last = new Date(ty, tm + 1, 0).getDate();
+        // 매달 말일(repeatLastDay: true): 시작일과 상관없이 그 달 마지막 날
+        if (ev.repeatLastDay === true) return new Date(ty, tm, last, h, mi);
         return new Date(ty, tm, Math.min(d, last), h, mi); // 31일 → 말일로 보정
       }
       case 'yearly': {
