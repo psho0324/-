@@ -456,9 +456,33 @@
       <h2 id="todoDialogTitle">새 할 일</h2>
       <input id="td-title" aria-label="할 일 이름" class="title-input" placeholder="할 일" autocomplete="off">
       <div class="row">
-        <span class="lbl">마감일</span>
+        <span class="lbl" id="td-due-lbl">마감일</span>
         <input type="date" id="td-due" aria-label="마감일">
       </div>
+      <div class="row">
+        <span class="lbl">반복</span>
+        <select id="td-repeat" aria-label="반복">
+          <option value="none">반복 안 함</option>
+          <option value="daily">매일</option>
+          <option value="weekly">매주</option>
+          <option value="monthly">매월</option>
+          <option value="yearly">매년</option>
+        </select>
+      </div>
+      <div class="row" id="td-repeat-extra" hidden>
+        <span class="lbl"></span>
+        <input type="number" id="td-interval" min="1" max="99" value="1" class="num-input" aria-label="반복 간격">
+        <span id="td-interval-unit">일</span><span>마다 · 반복 종료일</span>
+        <input type="date" id="td-until" aria-label="반복 종료일">
+      </div>
+      <div class="row" id="td-weekdays-row" hidden>
+        <span class="lbl">요일</span>
+        <div id="td-weekdays" class="weekday-picks" role="group" aria-label="반복할 요일">
+          <label><input type="checkbox" value="0">일</label><label><input type="checkbox" value="1">월</label><label><input type="checkbox" value="2">화</label><label><input type="checkbox" value="3">수</label><label><input type="checkbox" value="4">목</label><label><input type="checkbox" value="5">금</label><label><input type="checkbox" value="6">토</label>
+        </div>
+      </div>
+      <label class="row" id="td-lastday-row" hidden><input type="checkbox" id="td-lastday"> 매달 마지막 날(말일)에 반복 <span class="muted">· 시작일이 있는 달의 말일부터</span></label>
+      <p class="note" id="td-repeat-note" hidden>반복 할 일은 날짜마다 따로 체크해요. 지난 날짜를 체크하지 않아도 밀린 할 일에 쌓이지 않아요.</p>
       <div class="row">
         <span class="lbl">우선순위</span>
         <select id="td-prio" aria-label="우선순위">
@@ -472,7 +496,7 @@
         <select id="td-cat" aria-label="카테고리"></select>
       </div>
       <p id="td-legacy" class="note" hidden></p>
-      <label class="row"><input type="checkbox" id="td-done"> 완료</label>
+      <label class="row" id="td-done-row"><input type="checkbox" id="td-done"> <span id="td-done-label">완료</span></label>
       <textarea id="td-memo" aria-label="할 일 메모" placeholder="메모" rows="3"></textarea>
       <p id="td-error" class="error" hidden></p>
       <div class="dlg-actions">
