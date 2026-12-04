@@ -241,7 +241,7 @@ blocked('매달 말일 카드값', '말일');
 t('매주 월요일 일 정리', { start: '2026-11-09', repeat: 'weekly', title: '일 정리' }); // 요일 뒤의 "일"은 요일이 아님
 // 읽지 못한 날짜 말은 경고
 unread('다음달까지 보고서', '다음달', { kind: 'todo' });
-unread('오늘부터 3일간 출장', '3일간', { date: '2026-11-04' });
+t('오늘부터 3일간 출장', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-06', title: '출장', warning: undefined }); // 12/4 결정 (c): N일간은 기간
 
 // ---- 2차 보완 (기준일 2026-11-04 수)
 // 주말 = 토~일 이틀: 일정이면 이틀 종일, 할 일이면 일요일 마감
@@ -372,4 +372,16 @@ unread('2036년 설날 여행', '2035', { kind: 'todo', date: null, title: '2036
   const r = parse('설날 세배', new Date(2035, 9, 1, 9, 0), cats);
   assert.ok(!r.invalid && r.date === null && (r.warning || '').includes('2035'), JSON.stringify(r)); n++;
 }
+// ---- 12/4 결정 (c) N일간·N일 동안 = 시작일(없으면 오늘)부터 N일. 할 일이면 마지막 날이 마감
+t('내일부터 3일간 휴가', { kind: 'event', allDay: true, start: '2026-11-05', end: '2026-11-07', title: '휴가', warning: undefined });
+t('3일 동안 출장', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-06', title: '출장' });
+t('12월 1일부터 5일간 교육', { start: '2026-12-01', end: '2026-12-05', title: '교육' });
+t('이틀간 워크숍', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-05', title: '워크숍' });
+t('다음주 월요일부터 사흘 동안 출장', { start: '2026-11-09', end: '2026-11-11', title: '출장' });
+t('할 일: 내일부터 3일간 보고서 작성', { kind: 'todo', date: '2026-11-07', title: '보고서 작성' });
+t('오늘부터 30일간 매일 7시 운동', { kind: 'event', repeat: 'daily', start: '2026-11-04T07:00', repeatUntil: '2026-12-03', title: '운동' });
+blocked('내일부터 3일간 9시 회의', '매일');          // 기간+시각은 지금처럼 무엇을 원하는지 물음
+blocked('12월 5일까지 3일간 교육', '시작 날짜');      // 끝 날짜와 길이를 함께 쓰면 막음
+blocked('0일간 휴가', '1~366일');
+t('3일 뒤 회의', { kind: 'todo', date: '2026-11-07', title: '회의' });   // "뒤"는 날짜 그대로
 console.log(`\n${n} passed`);
