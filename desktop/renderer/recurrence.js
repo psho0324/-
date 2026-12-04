@@ -163,14 +163,34 @@
     }
     return -1;
   }
+  // 여러 요일 반복은 요일마다 따로 셉니다: 그 요일의 k번째 회차 → 새 반복에서 그 요일의 k번째 회차.
+  // 한 요일의 회차는 시작일 이후 그 요일의 첫 회차부터 (간격 × 7)일마다 있습니다.
+  const dayNumber = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5;
+  function firstOnWeekday(ev, wd) {
+    const base = parseLocal(ev.start.slice(0, 10));
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - base.getDay() + wd);
+    return d < base ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * intervalOf(ev)) : d;
+  }
+  function moveOnWeekdays(before, after, days, key) {
+    const d = parseLocal(key);
+    if (!days.includes(d.getDay())) return key;
+    const step = 7 * intervalOf(before);
+    const diff = dayNumber(d) - dayNumber(firstOnWeekday(before, d.getDay()));
+    if (diff < 0 || diff % step) return key;
+    const first = firstOnWeekday(after, d.getDay());
+    return fmtDate(new Date(first.getFullYear(), first.getMonth(), first.getDate() + diff));
+  }
   function moveOccurrenceKeys(before, after) {
     const exceptions = Array.isArray(after.exceptions) ? after.exceptions : [];
     const doneOn = after.doneOn && typeof after.doneOn === 'object' ? after.doneOn : {};
     const same = { exceptions: [...exceptions], doneOn: { ...doneOn } };
+    const daysBefore = repeatWeekdays(before), daysAfter = repeatWeekdays(after);
+    // 요일 목록이나 말일 표시를 바꾸면 반복 종류를 바꾼 것처럼 회차를 맞출 수 없어 그대로 둡니다.
     if (!UNIT_DAYS[before.repeat] || before.repeat !== after.repeat || intervalOf(before) !== intervalOf(after) ||
+        String(daysBefore) !== String(daysAfter) || (before.repeatLastDay === true) !== (after.repeatLastDay === true) ||
         before.start.slice(0, 10) === after.start.slice(0, 10)) return same;
     const base = parseLocal(after.start);
-    const move = (key) => {
+    const move = daysBefore ? (key) => moveOnWeekdays(before, after, daysBefore, key) : (key) => {
       const k = occurrenceIndex(before, key);
       return k < 0 ? key : fmtDate(nthStart(after, base, k));
     };

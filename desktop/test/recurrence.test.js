@@ -202,4 +202,41 @@ const days = (occs) => occs.map((o) => fmtDate(o.start));
   assert.deepStrictEqual(days(occurrencesInRange(end, new Date(2035,3,1), new Date(2035,4,1))), ['2035-04-30']);
 }
 
+// 14) 여러 요일 반복의 시작일을 옮기면 요일별로 같은 번째 회차로 옮기고,
+//     요일 목록이나 말일 표시를 바꾸면 반복 종류를 바꾼 것처럼 그대로 둡니다.
+{
+  const { moveOccurrenceKeys } = require('../renderer/recurrence.js');
+  // 매주 월·수·금 11/2(월) 시작 → 11/9(월): 지운 첫 수요일(11/4), 완료한 첫 금요일(11/6)·둘째 월요일(11/9)
+  const before = { id:'mwf', start:'2026-11-02T07:00', end:'2026-11-02T08:00', repeat:'weekly', repeatInterval:1, repeatWeekdays:[1,3,5],
+    exceptions:['2026-11-04', '2026-11-05'], doneOn:{ '2026-11-06': 1, '2026-11-09': 2 } };
+  const later = { ...before, start:'2026-11-09T07:00', end:'2026-11-09T08:00' };
+  const moved = moveOccurrenceKeys(before, later);
+  assert.deepStrictEqual(moved.exceptions, ['2026-11-11', '2026-11-05']); // 11/5(목)는 회차가 아니라 그대로
+  assert.deepStrictEqual(moved.doneOn, { '2026-11-13': 1, '2026-11-16': 2 });
+  assert.deepStrictEqual(days(occurrencesInRange({ ...later, ...moved }, new Date(2026,10,1), new Date(2026,10,17))),
+    ['2026-11-09','2026-11-13','2026-11-16']);
+  // 수요일(11/4)로 옮기면 첫 월요일은 11/9, 첫 수요일은 11/4: 요일마다 번째를 셉니다
+  const plain = { ...before, exceptions:[], doneOn:{ '2026-11-02': 3, '2026-11-04': 4 } };
+  assert.deepStrictEqual(moveOccurrenceKeys(plain, { ...plain, start:'2026-11-04T07:00', end:'2026-11-04T08:00' }).doneOn,
+    { '2026-11-09': 3, '2026-11-04': 4 });
+  // 목록 순서만 다르면 같은 목록
+  assert.deepStrictEqual(moveOccurrenceKeys(before, { ...later, repeatWeekdays:[5,1,3] }), moved);
+  // 격주 월·목, 11/2(월) → 11/5(목): 둘째 월요일(11/16)은 새 둘째 월요일(11/30), 둘째 목요일(11/19)은 그대로 둘째 목요일
+  const biweekly = { ...before, repeatInterval:2, repeatWeekdays:[1,4], exceptions:['2026-11-16', '2026-11-19'], doneOn:{} };
+  assert.deepStrictEqual(moveOccurrenceKeys(biweekly, { ...biweekly, start:'2026-11-05T07:00', end:'2026-11-05T08:00' }).exceptions,
+    ['2026-11-30', '2026-11-19']);
+  // 요일 목록을 바꾸거나(여러 요일 ↔ 한 요일 포함) 날짜를 그대로 두면 아무것도 옮기지 않음
+  const kept = { exceptions:['2026-11-04', '2026-11-05'], doneOn:{ '2026-11-06': 1, '2026-11-09': 2 } };
+  assert.deepStrictEqual(moveOccurrenceKeys(before, { ...later, repeatWeekdays:[1,3] }), kept);
+  assert.deepStrictEqual(moveOccurrenceKeys(before, { ...later, repeatWeekdays:undefined }), kept);
+  assert.deepStrictEqual(moveOccurrenceKeys({ ...before, repeatWeekdays:undefined }, later), kept);
+  assert.deepStrictEqual(moveOccurrenceKeys(before, { ...before, start:'2026-11-02T09:00', end:'2026-11-02T10:00' }), kept);
+  // 말일 표시를 켜거나 끄면 그대로, 말일 반복끼리는 같은 번째 회차로
+  const monthly = { id:'m', start:'2026-11-15', end:'2026-11-15', allDay:true, repeat:'monthly', exceptions:['2026-12-15'], doneOn:{} };
+  assert.deepStrictEqual(moveOccurrenceKeys(monthly, { ...monthly, start:'2026-11-30', end:'2026-11-30', repeatLastDay:true }).exceptions, ['2026-12-15']);
+  const lastDay = { ...monthly, start:'2026-11-30', end:'2026-11-30', repeatLastDay:true, exceptions:['2027-01-31'] };
+  assert.deepStrictEqual(moveOccurrenceKeys(lastDay, { ...lastDay, repeatLastDay:undefined }).exceptions, ['2027-01-31']);
+  assert.deepStrictEqual(moveOccurrenceKeys(lastDay, { ...lastDay, start:'2026-12-31', end:'2026-12-31' }).exceptions, ['2027-02-28']);
+}
+
 console.log('recurrence tests passed');
