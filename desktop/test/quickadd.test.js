@@ -506,4 +506,60 @@ t('15일 1커밋 정리', { kind: 'todo', title: '15일 1커밋 정리', date: n
 t('20일 3시 치과', { kind: 'event', start: '2026-11-20T15:00', title: '치과' });
 t('20일 14:30 면접', { kind: 'event', start: '2026-11-20T14:30', title: '면접' });
 t('20일 장보기', { kind: 'todo', date: '2026-11-20', title: '장보기' });
+
+// ==== 0.1.8 빠른 추가 (기준 시각 2026-12-04 금 21:00). 0.1.7 실사용에서 찾은 문제
+const NOW2 = new Date(2026, 11, 4, 21, 0);
+const p2 = (input) => parse(input, NOW2, cats);
+const t2 = (input, exp) => {
+  const r = p2(input);
+  assert.ok(!r.invalid, `"${input}" 막지 않아야 함: ${r.error}`);
+  for (const [k, v] of Object.entries(exp)) assert.deepStrictEqual(r[k], v, `"${input}" → ${k}: ${JSON.stringify(r[k])} (기대 ${JSON.stringify(v)})`);
+  n++; console.log('PASS ' + input);
+};
+const w2 = (input, says, exp = {}) => {
+  const r = p2(input);
+  assert.ok(!r.invalid, `"${input}" 막지 않아야 함: ${r.error}`);
+  for (const s of [].concat(says)) assert.ok((r.warning || '').includes(s), `"${input}" 경고: ${r.warning} (기대 포함: ${s})`);
+  for (const [k, v] of Object.entries(exp)) assert.deepStrictEqual(r[k], v, `"${input}" → ${k}: ${JSON.stringify(r[k])} (기대 ${JSON.stringify(v)})`);
+  n++; console.log('PASS (경고) ' + input);
+};
+const b2 = (input, says) => {
+  const r = p2(input);
+  assert.strictEqual(r.invalid, true, `"${input}"은 막아야 함`);
+  assert.strictEqual(r.title, input, '막은 입력 원문은 보존');
+  assert.ok((r.error || '').includes(says), `"${input}" 안내: ${r.error} (기대 포함: ${says})`);
+  n++; console.log('PASS (막음) ' + input);
+};
+// ---- 1. 요일 범위의 한 글자 요일을 읽음. 월부터 금까지·월~금·월-금·월요일~금요일·월욜부터 금욜까지는 모두 같은 요일 범위
+// (0.1.7: "월부터 금욜까지 매일 9시 출근"이 제목 "월부터 출근"의 오늘 하루짜리 매일 반복으로, "월부터 금까지 9시 출근"이
+//  오늘 9시 일정 하나로 경고 없이 저장됐음)
+{
+  const FIELDS = ['invalid', 'error', 'kind', 'title', 'date', 'start', 'end', 'allDay', 'repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'warning'];
+  const sameAs = (input, canonical) => {
+    const a = p2(input), b = p2(canonical);
+    for (const k of FIELDS) {
+      if (k === 'title' && b.invalid) { assert.strictEqual(a.title, input, '막은 입력 원문은 보존'); continue; }
+      assert.deepStrictEqual(a[k], b[k], `"${input}" → ${k}: ${JSON.stringify(a[k])} (기대: "${canonical}"과 같은 ${JSON.stringify(b[k])})`);
+    }
+    n++; console.log(`PASS (= ${canonical}) ${input}`);
+  };
+  for (const form of ['월부터 금까지', '월-금', '월 ~ 금', '월요일~금요일', '월요일-금요일', '월욜~금욜', '월욜부터 금욜까지', '월요일부터 금요일까지', '월부터 금욜까지'])
+    sameAs(`${form} 9시 출근`, '월~금 9시 출근');
+  sameAs('월부터 금욜까지 매일 9시 출근', '월~금 매일 9시 출근');
+  sameAs('월부터 금까지 영어 공부', '월~금 영어 공부');
+  sameAs('화부터 목까지 스터디', '화~목 스터디');
+  // 주를 붙인 요일 범위는 지금처럼 그 주의 기간. 한 글자로 써도 같음
+  t2('다음 주 월부터 금까지 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장' });
+  t2('다음주 월욜부터 금욜까지 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장' });
+  t2('차주 월부터 금까지 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장' });
+  t2('다음주 금요일부터 월요일까지 출장', { start: '2026-12-11', end: '2026-12-14', title: '출장' }); // "부터·까지"로 쓴 주 지정 기간은 지금처럼
+  t2('다음 주 월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장', repeat: 'none' }); // 지금과 같음
+}
+// 범위가 아닌 곳에 한 글자 요일과 "부터·까지"만 있으면 경고하고 쓰는 법을 알려 줌(막지는 않음)
+w2('월부터 회의', ['“월부터”', '“월요일부터 …”'], { kind: 'todo', title: '월부터 회의' });
+w2('금까지 보고서', ['“금까지”', '“금요일까지 …”'], { kind: 'todo', title: '금까지 보고서' });
+// 요일이 아닌 말은 그대로: 숫자 달, "일부터"(일=업무), 낱말 안의 글자
+t2('3월부터 5월까지 다이어트', { kind: 'todo', title: '3월부터 5월까지 다이어트', repeat: 'none', warning: undefined });
+t2('일부터 끝내고 쉬기', { kind: 'todo', title: '일부터 끝내고 쉬기', warning: undefined });
+t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', warning: undefined });
 console.log(`\n${n} passed`);
