@@ -634,4 +634,18 @@ w2('월수금 헬스', '“월수금”은 날짜로 읽지 못했어요. 매주
 w2('화목 7시 요가', ['“화목”은 날짜로', '“매주 화목 …”'], { kind: 'event', repeat: 'none' });
 w2('월수 수영', ['“월수”는 날짜로', '“매주 월수 …”']);
 w2('연초 계획', '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.'); // 요일이 아닌 말은 지금 문구 그대로
+// ---- 5. 반복 종료일까지 회차가 하나뿐이면 미리보기에서 경고(1번 같은 오독을 잡는 안전망). 막지는 않음
+{
+  const ONCE = '반복이 한 번뿐이에요. 날짜를 확인해 주세요';
+  w2('오늘부터 오늘까지 매일 운동', ONCE, { kind: 'todo', repeat: 'daily', date: '2026-12-04', repeatUntil: '2026-12-04' });
+  w2('12월 31일까지 매달 15일 정산', ONCE, { repeat: 'monthly', date: '2026-12-15', repeatUntil: '2026-12-31' });
+  w2('12월 10일까지 매주 화요일 9시 회의', ONCE, { kind: 'event', repeat: 'weekly', start: '2026-12-08T09:00', repeatUntil: '2026-12-10' });
+  w2('연초 12월 10일까지 매주 화요일 계획', ['“연초”', ONCE]); // 다른 경고와 함께 보여 줌
+  // 두 번 이상이면 경고 없음
+  t2('12월 8일까지 월~금 9시 출근', { repeat: 'weekly', repeatUntil: '2026-12-08', warning: undefined }); // 12/4(금)·12/7(월)·12/8(화) 세 번
+  t2('내일부터 2일간 9시 교육', { repeat: 'daily', repeatUntil: '2026-12-06', warning: undefined });
+  t2('12월 24일부터 26일까지 10시 학회', { repeat: 'daily', warning: undefined });
+  t2('12월 22일까지 매주 화요일 9시 회의', { repeat: 'weekly', warning: undefined });
+  t2('매일 7시 기상', { repeat: 'daily', repeatUntil: null, warning: undefined }); // 끝이 없는 반복
+}
 console.log(`\n${n} passed`);

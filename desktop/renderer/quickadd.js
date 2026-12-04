@@ -11,6 +11,8 @@
 (function (root) {
   // 공휴일 이름(크리스마스·설날·추석…)은 앱의 공휴일 표(holidays.js)로 읽습니다. 화면에서는 holidays.js가 먼저 로드돼요.
   const Holidays = typeof module !== 'undefined' && module.exports ? require('./holidays.js') : root.Holidays;
+  // 반복 회차는 달력과 같은 전개 규칙(recurrence.js)으로 셉니다. 화면에서는 recurrence.js가 먼저 로드돼요.
+  const Recurrence = typeof module !== 'undefined' && module.exports ? require('./recurrence.js') : root.Recurrence;
   const pad = (n) => String(n).padStart(2, '0');
   const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -657,6 +659,18 @@
       out.date = due ? key(due) : null;
       if (periodSpan) out.periodStart = key(date); // 일정으로 바꾸면 이 날부터 마감일까지 종일 일정
       if (until) out.repeatUntil = key(until);
+    }
+    // 반복 종료일까지 회차가 하나뿐이면 날짜를 잘못 읽었을 수 있어 미리보기에서 알립니다(막지는 않음).
+    if (out.repeat !== 'none' && out.repeatUntil && Recurrence) {
+      const event = out.kind === 'event';
+      const first = event ? out.start : out.date;
+      const series = { id: 'quick', start: first, end: event ? out.end : out.date, allDay: !event || out.allDay, timeType: out.timeType,
+        repeat: out.repeat, repeatInterval: out.repeatInterval, repeatUntil: out.repeatUntil,
+        repeatWeekdays: out.repeatWeekdays, repeatLastDay: out.repeatLastDay };
+      const u = Recurrence.parseLocal(out.repeatUntil);
+      const count = Recurrence.occurrencesInRange(series, Recurrence.parseLocal(first.slice(0, 10)),
+        new Date(u.getFullYear(), u.getMonth(), u.getDate() + 1)).length;
+      if (count === 1) out.warning = (out.warning ? out.warning + ' ' : '') + '반복이 한 번뿐이에요. 날짜를 확인해 주세요.';
     }
     return out;
   }

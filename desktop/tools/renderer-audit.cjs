@@ -327,6 +327,14 @@ async function scenario(name, fixture, run, native = false) {
     assert(preview.startsWith('일정') && preview.includes('매일 반복'), 'Range with one time preview: ' + preview);
     const conf = (await saved()).events.find(e => e.title === 'Synthetic conference');
     assert.deepEqual([conf.start, conf.repeat, conf.repeatInterval, conf.repeatUntil], ['2026-12-24T10:00', 'daily', 1, '2026-12-26']);
+    // 0.1.8: 반복 종료일까지 회차가 하나뿐이면 미리보기에서 알려요(막지는 않음).
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('11월 10일까지 매주 화요일 Synthetic once');
+    assert(!(await page.locator('#quickOk').isDisabled()), 'A repeat with one occurrence must warn, not block');
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '반복이 한 번뿐이에요. 날짜를 확인해 주세요.');
+    await page.locator('#quickInput').fill('11월 17일까지 매주 화요일 Synthetic twice');
+    assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'Two occurrences must not warn');
+    await page.locator('#quickCancel').click();
   });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
