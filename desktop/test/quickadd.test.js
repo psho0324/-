@@ -229,9 +229,9 @@ t('일주일마다 청소', { repeat: 'weekly', repeatInterval: 1, title: '청�
 t('달마다 25일 정산', { date: '2026-11-25', repeat: 'monthly', title: '정산' });
 t('두 달마다 이발', { repeat: 'monthly', repeatInterval: 2, title: '이발' });
 t('해마다 3월 5일 건강검진', { date: '2027-03-05', repeat: 'yearly', title: '건강검진' });
-// 주를 붙이지 않은 요일 범위는 반복인지 기간인지 몰라 막습니다(여러 요일 반복은 아래 12/4 결정 3 참고)
-blocked('월~금 9시 출근', '여러 요일');
-blocked('월요일~금요일 출근', '여러 요일');
+// 0.1.8: 주를 붙이지 않은 요일 범위는 그 요일들의 매주 반복(12/4에는 반복인지 기간인지 몰라 막았음. 아래 0.1.8 절 참고)
+t('월~금 9시 출근', { kind: 'event', title: '출근', start: '2026-11-04T09:00', repeat: 'weekly' });
+t('월요일~금요일 출근', { kind: 'todo', title: '출근', date: '2026-11-04', repeat: 'weekly' });
 t('매주 월요일 일 정리', { date: '2026-11-09', repeat: 'weekly', title: '일 정리' }); // 요일 뒤의 "일"은 요일이 아님
 // 읽지 못한 날짜 말은 경고
 unread('다음달까지 보고서', '다음달', { kind: 'todo' });
@@ -260,7 +260,7 @@ t('주말농장 견학', { kind: 'todo', title: '주말농장 견학', date: nul
 // 주를 지정한 요일 범위는 기간
 t('다음 주 월~수 출장', { kind: 'event', allDay: true, title: '출장', start: '2026-11-09', end: '2026-11-11' });
 t('이번주 목~금 휴가', { start: '2026-11-05', end: '2026-11-06', title: '휴가' });
-blocked('월~금 출근', '여러 요일'); // 주를 안 붙이면 반복인지 기간인지 몰라 그대로 막음
+t('월~금 출근', { kind: 'todo', title: '출근', date: '2026-11-04', repeat: 'weekly' }); // 0.1.8: 주를 안 붙이면 매주 반복(12/4에는 막았음)
 // 달 마지막 날·연말
 t('말일까지 보고서', { kind: 'todo', date: '2026-11-30', title: '보고서' });
 t('월말 정산', { kind: 'todo', date: '2026-11-30', periodStart: '2026-11-21', start: null, title: '정산' }); // 12/4 결정 (d): 월말 = 21일~말일, 통합 R6: 지정 없으면 말일 마감 할 일
@@ -424,7 +424,7 @@ t('연말까지 정리', { kind: 'todo', date: '2026-12-31', title: '정리' });
 t('말 타기 체험', { kind: 'todo', title: '말 타기 체험', date: null, warning: undefined }); // 달 없이 "말"만 있으면 그대로
 // ---- 12/4 결정 (e) 바꾸지 않는 규칙
 t('다음주까지 보고서', { kind: 'todo', date: '2026-11-11', title: '보고서' });       // 다음 주 같은 요일(사용자가 더 알아본 뒤 결정)
-blocked('월~금 출근', '여러 요일');                                                   // 주 없는 요일 범위는 막음
+t('월~금 출근', { kind: 'todo', title: '출근', repeat: 'weekly' });                   // 0.1.8에서 바꿈: 주 없는 요일 범위는 매주 반복(12/4에는 막음)
 blocked('이번 주말 3시 등산', '요일');                                                // 주말 + 시각은 막음
 t('오늘 자정까지 신청', { kind: 'todo', date: '2026-11-04', start: null, title: '자정까지 신청' }); // 자정까지는 그날 할 일
 unread('내일부터 휴가', '부터', { kind: 'todo', date: '2026-11-05', title: '휴가' });  // 부터만 있으면 그날 할 일 + 경고
@@ -482,9 +482,9 @@ tr('오늘부터 12월 31일까지 평일마다 7시 기상', { start: '2026-11-
 tr('다음주부터 매주 월수금 운동', { kind: 'todo', date: '2026-11-11', repeatWeekdays: [1, 3, 5], title: '운동' });
 tr('매주 월요일 9시 회의', { start: '2026-11-09T09:00', repeat: 'weekly', repeatWeekdays: undefined }); // 한 요일은 예전 매주 반복 그대로(새 칸 없음)
 blocked('매주 월수금 매일 운동', '반복은 하나');
-// 주를 붙이지 않은 월~금, "평일"만 쓴 경우는 막고 "평일마다"로 쓰는 법을 알려 줌
-blocked('월~금 9시 출근', '평일마다');
-blocked('월요일~금요일 출근', '평일마다');
+// "평일"만 쓴 경우는 막고 "평일마다"로 쓰는 법을 알려 줌. 주를 붙이지 않은 월~금은 0.1.8부터 평일 매주 반복(12/4에는 막았음)
+tr('월~금 9시 출근', { kind: 'event', title: '출근', start: '2026-11-04T09:00', repeat: 'weekly', repeatWeekdays: [1, 2, 3, 4, 5] });
+tr('월요일~금요일 출근', { kind: 'todo', title: '출근', date: '2026-11-04', repeat: 'weekly', repeatWeekdays: [1, 2, 3, 4, 5] });
 blocked('주중 7시 기상', '평일마다');
 // 매달 말일: monthly + repeatLastDay (31일 반복으로 흉내 내지 않음 → 30일까지인 이번 달도 첫 회가 11/30)
 tr('매달 말일 카드값', { kind: 'todo', title: '카드값', date: '2026-11-30', repeat: 'monthly', repeatLastDay: true });
@@ -562,4 +562,28 @@ w2('금까지 보고서', ['“금까지”', '“금요일까지 …”'], { ki
 t2('3월부터 5월까지 다이어트', { kind: 'todo', title: '3월부터 5월까지 다이어트', repeat: 'none', warning: undefined });
 t2('일부터 끝내고 쉬기', { kind: 'todo', title: '일부터 끝내고 쉬기', warning: undefined });
 t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', warning: undefined });
+// ---- 2. 주나 날짜 없이 요일 범위만 쓰면 그 요일들의 매주 반복("매일"이 같이 있어도 같음). 12/4 결정(막음)을 0.1.8에서 바꿈
+{
+  const WEEKDAYS = [1, 2, 3, 4, 5];
+  const commute = { kind: 'event', title: '출근', start: '2026-12-04T09:00', end: '2026-12-04T09:00', repeat: 'weekly', repeatInterval: 1, repeatWeekdays: WEEKDAYS, repeatUntil: null, invalid: undefined, warning: undefined };
+  t2('월부터 금욜까지 매일 9시 출근', commute);
+  t2('월~금 9시 출근', commute);
+  t2('월요일부터 금요일까지 9시 출근', commute);
+  t2('평일마다 9시 출근', commute); // 위 입력들은 "평일마다 9시 출근"과 같음
+  t2('월~금 영어 공부', { kind: 'todo', title: '영어 공부', date: '2026-12-04', start: null, repeat: 'weekly', repeatWeekdays: WEEKDAYS, repeatUntil: null }); // 시각이 없으면 반복 할 일
+  t2('월~금 매일 영어 공부', { kind: 'todo', title: '영어 공부', date: '2026-12-04', repeat: 'weekly', repeatWeekdays: WEEKDAYS });
+  t2('매주 월~금 9시 출근', commute);
+  t2('월~금마다 9시 출근', commute);
+  t2('격주 월~수 스터디', { kind: 'todo', title: '스터디', date: '2026-12-07', repeat: 'weekly', repeatInterval: 2, repeatWeekdays: [1, 2, 3] });
+  t2('화~목 7시 수영', { kind: 'event', title: '수영', start: '2026-12-08T07:00', repeat: 'weekly', repeatWeekdays: [2, 3, 4] });
+  t2('금~월 밤 10시 야간 근무', { kind: 'event', title: '야간 근무', start: '2026-12-04T22:00', repeat: 'weekly', repeatWeekdays: [0, 1, 5, 6] }); // 주를 넘는 범위
+  t2('토~일 등산', { kind: 'todo', title: '등산', date: '2026-12-05', repeat: 'weekly', repeatWeekdays: [0, 6] });
+  t2('12월 31일까지 월~금 9시 출근', { kind: 'event', start: '2026-12-04T09:00', repeat: 'weekly', repeatWeekdays: WEEKDAYS, repeatUntil: '2026-12-31', title: '출근' });
+  t2('12월 7일부터 월~금 9시 출근', { kind: 'event', start: '2026-12-07T09:00', repeat: 'weekly', repeatWeekdays: WEEKDAYS, title: '출근' });
+  // 주를 붙이면 그 기간만(지금과 같음)
+  t2('이번 주 월~수 출장', { kind: 'event', allDay: true, start: '2026-11-30', end: '2026-12-02', repeat: 'none', title: '출장' });
+  // 월~금을 막던 안내 문구는 없앰
+  for (const s of ['월~금 9시 출근', '월요일~금요일 출근', '월~금 출근']) assert.ok(!/요일 범위/.test(p2(s).error || ''), s);
+  b2('주중 7시 기상', '평일마다'); // "평일"·"주중"만 쓴 경우는 지금처럼 막고 쓰는 법을 알려 줌
+}
 console.log(`\n${n} passed`);

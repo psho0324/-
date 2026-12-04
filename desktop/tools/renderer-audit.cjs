@@ -306,11 +306,15 @@ async function scenario(name, fixture, run, native = false) {
     todo = (await saved()).todos.find(t => t.title === 'Synthetic retreat');
     assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-09', 'weekly', undefined]);
 
-    // 주를 붙이지 않은 월~금은 막고 "평일마다"로 쓰는 법을 알려 줘요.
-    await page.locator('#quickOpen').click();
-    await page.locator('#quickInput').fill('월~금 Synthetic commute');
-    assert(await page.locator('#quickOk').isDisabled(), 'A bare weekday range was allowed');
-    assert((await page.locator('#quickPreview').textContent()).includes('평일마다'), 'The block must teach 평일마다');
+    // 0.1.8: 주를 붙이지 않은 요일 범위는 그 요일들의 매주 반복이에요("매일"이 같이 있어도 같음). 12/4에는 막았어요.
+    preview = await add('월~금 Synthetic commute');
+    assert(preview.startsWith('할 일') && preview.includes('매주 평일 반복'), 'Bare weekday range preview: ' + preview);
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic commute');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-04', 'weekly', [1, 2, 3, 4, 5]]);
+    preview = await add('월부터 금욜까지 매일 9시 Synthetic shift');
+    assert(preview.startsWith('일정') && preview.includes('매주 평일 반복'), 'One-letter weekday range preview: ' + preview);
+    const shift = (await saved()).events.find(e => e.title === 'Synthetic shift');
+    assert.deepEqual([shift.start, shift.repeat, shift.repeatWeekdays], ['2026-11-04T09:00', 'weekly', [1, 2, 3, 4, 5]]);
   });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],

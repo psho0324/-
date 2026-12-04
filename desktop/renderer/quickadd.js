@@ -3,7 +3,7 @@
 //   repeat, repeatInterval, repeatUntil, repeatWeekdays?, repeatLastDay?, categoryId, priority, empty, warning? }
 //   event: timeType=point(시각만, start=end) | range(기간) | allDay(종일, start=date, end=마지막 날)
 //   repeat: 'none'|'daily'|'weekly'|'monthly'|'yearly' ("매일 7시", "매주 월요일", "오늘부터 1월 1일까지 매일")
-//           repeatWeekdays: [1, 3, 5] (weekly에서 여러 요일: "매주 월수금", "평일마다", "주말마다")
+//           repeatWeekdays: [1, 3, 5] (weekly에서 여러 요일: "매주 월수금", "평일마다", "주말마다", 주 없이 쓴 "월~금")
 //           repeatLastDay: true (monthly에서 매달 마지막 날: "매달 말일")
 //           시각이 있는 반복은 일정, 시각 없는 반복은 반복 할 일(date = 첫 회차)입니다. "일정:"을 붙이면 종일 반복 일정.
 //   todo : date(마감일, 없으면 null. 반복 할 일이면 첫 회차)
@@ -152,6 +152,16 @@
       if (w === '주말') return [0, 6];
       return [...new Set([...w.replace(/요일/g, '')].filter((c) => DOW.includes(c)).map((c) => DOW.indexOf(c)))].sort((a, b) => a - b);
     };
+    // 주를 붙이지 않은 요일 범위(월~금)는 그 요일들의 매주 반복입니다(0.1.8 결정, "매일"이 같이 있어도 같음).
+    // 금~월처럼 주를 넘는 범위는 금·토·일·월입니다. "다음 주 월~금"처럼 주를 붙인 범위는 위에서 기간으로 바꿨습니다.
+    let dayRange = false;
+    rest = rest.replace(new RegExp(`(^|\\s)(${D})~(${D})(?:\\s*마다)?(?=\\s|$|에)`, 'g'), (all, pre, a, b) => {
+      dayRange = true;
+      if (a === b) return `${pre}${a}요일마다`;
+      let days = a;
+      for (let i = DOW.indexOf(a); DOW[i] !== b; ) { i = (i + 1) % 7; days += DOW[i]; }
+      return `${pre}${days}마다`;
+    });
     let multiRepeat = null;
     {
       let mm = rest.match(new RegExp(`(^|\\s)${WEEK_EVERY}\\s*${DAY_LIST}(?:\\s*마다)?(?=\\s|$|에)`));
@@ -160,10 +170,9 @@
       else if ((mm = rest.match(/(^|\s)매\s*주\s*말(?:\s*마다)?(?=\s|$|에)/))) multiRepeat = { n: 1, days: [0, 6] };
       if (mm) rest = rest.slice(0, mm.index) + ' ' + rest.slice(mm.index + mm[0].length);
     }
+    // "월부터 금욜까지 매일 9시 출근"의 "매일"은 요일 범위의 반복과 같은 뜻이라 따로 세지 않습니다.
+    if (dayRange) rest = rest.replace(/(^|\s)매\s*일(?:\s*마다)?(?=\s|$|에)/, '$1 ');
     const WEEKDAYS_HOW = '여러 요일 반복이면 “평일마다 …”, “매주 월수금 …”처럼 입력해 주세요.';
-    if (new RegExp(`(^|\\s)[일월화수목금토](?:\\s*요일)?\\s*[~～-]\\s*[일월화수목금토](?:\\s*요일)?(?=\\s|$|에|까지|마다)`).test(rest)) {
-      invalid('요일 범위(월~금)는 여러 요일 반복인지 기간인지 알 수 없어요. 기간이면 “월요일부터 금요일까지 …”, ' + WEEKDAYS_HOW);
-    }
     // "평일 7시 기상"처럼 "마다"·"매주" 없이 쓴 평일·주중은 반복인지 한 번인지 몰라 막고 쓰는 법을 알려 줍니다.
     if (/(^|\s)(?:평일|주중)(?=\s|$|에|마다|만)/.test(rest)) invalid('“평일”만으로는 반복인지 알 수 없어요. ' + WEEKDAYS_HOW);
     // 주말 = 그 주 토~일 이틀. "주말까지"는 일요일, "주말부터"는 토요일. 일요일에 "이번 주말"은 오늘 하루입니다.
