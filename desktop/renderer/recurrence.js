@@ -54,6 +54,15 @@
     }
   }
 
+  // 여러 요일 반복: repeat는 'weekly' 그대로, repeatWeekdays(0=일~6=토)에 요일을 적습니다.
+  // 반복 종류 값을 늘리지 않으므로 0.1.6과 서버 검사는 그대로 통과하고, 0.1.6에서는 시작 요일에만 보입니다.
+  // 읽을 수 없는 목록이면 null(예전처럼 시작 요일에만 반복).
+  function repeatWeekdays(ev) {
+    if (!ev || ev.repeat !== 'weekly' || !Array.isArray(ev.repeatWeekdays)) return null;
+    const list = [...new Set(ev.repeatWeekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
+    return list.length ? list : null;
+  }
+
   // 한 회차가 가질 수 있는 최대 간격(ms) — 시작 인덱스를 안전하게 건너뛰기 위함
   const MAX_UNIT_MS = { daily: 864e5, weekly: 7 * 864e5, monthly: 31 * 864e5, yearly: 366 * 864e5 };
 
@@ -103,6 +112,27 @@
       until = new Date(u.getFullYear(), u.getMonth(), u.getDate() + 1); // 해당 날짜 끝까지
     }
 
+    const weekdays = repeatWeekdays(ev);
+    if (weekdays) {
+      // N주마다: 일요일에 시작하는 주를 단위로, 시작일이 든 주부터 N주마다 고른 요일에 놓습니다.
+      const interval = ev.repeatInterval > 0 ? ev.repeatInterval : 1;
+      const anchor = new Date(base.getFullYear(), base.getMonth(), base.getDate() - base.getDay());
+      const spanWeeks = Math.ceil(dur / (7 * 864e5)) + 1;
+      let w = Math.max(0, Math.floor((from - anchor) / (7 * 864e5)) - spanWeeks);
+      w -= w % interval;
+      for (let i = 0; i < 20000; i++, w += interval) {
+        let done = false;
+        for (const wd of weekdays) {
+          const s = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + w * 7 + wd, base.getHours(), base.getMinutes());
+          if (s < base) continue; // 시작일 전 요일은 없음
+          if (s >= to || (until && s >= until)) { done = true; break; }
+          push(s);
+        }
+        if (done) break;
+      }
+      return out;
+    }
+
     const stepMs = MAX_UNIT_MS[ev.repeat] * (ev.repeatInterval > 0 ? ev.repeatInterval : 1);
     let k = Math.max(0, Math.floor((from - base - dur) / stepMs) - 1);
 
@@ -115,5 +145,5 @@
     return out;
   }
 
-  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange };
+  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange, repeatWeekdays };
 });

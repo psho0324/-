@@ -220,6 +220,43 @@ async function scenario(name, fixture, run, native = false) {
     assert.equal(exported.app, '내 플래너');
     assert(Array.isArray(exported.events) && Array.isArray(exported.goalRecords));
   });
+  await scenario('The event editor repeats on several weekdays and keeps a plain weekly series compatible', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T08:00:00+09:00')); // 화요일
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events);
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#newEvent').click();
+    await page.locator('#ev-title').fill('Synthetic MWF class');
+    await page.locator('#ev-start-date').fill('2026-11-10'); await page.locator('#ev-start-date').dispatchEvent('change');
+    assert(await page.locator('#ev-weekdays-row').isHidden(), 'Weekday picker shown without a weekly repeat');
+    await page.locator('#ev-repeat').selectOption('weekly');
+    assert(await page.locator('#ev-weekdays-row').isVisible(), 'Weekday picker missing for a weekly repeat');
+    const box = d => page.locator(`#ev-weekdays input[value="${d}"]`);
+    assert(await box(2).isChecked(), 'The start weekday must be preselected');
+    await box(2).uncheck();
+    for (const d of [1, 3, 5]) await box(d).check();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events.length === 1);
+    let ev = (await saved())[0];
+    // 시작일(화)이 고른 요일이 아니면 그 뒤 첫 요일(수)로 맞춥니다. 0.1.6은 시작 요일(수)에만 보여 줍니다.
+    assert.deepEqual([ev.repeat, ev.repeatWeekdays, ev.start.slice(0, 10)], ['weekly', [1, 3, 5], '2026-11-11']);
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    const on = async date => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:'Synthetic MWF class'}).count();
+    assert.deepEqual([await on('2026-11-09'), await on('2026-11-10'), await on('2026-11-11'), await on('2026-11-12'), await on('2026-11-13'), await on('2026-11-16')], [0, 0, 1, 0, 1, 1],
+      'Expected Mon/Wed/Fri from 11/11');
+    // 다시 열면 고른 요일이 보이고, 시작 요일 하나만 남기면 예전과 같은 매주 반복으로 저장합니다.
+    await page.locator('.chip', {hasText:'Synthetic MWF class'}).first().click();
+    for (const d of [1, 3, 5]) assert(await box(d).isChecked(), 'Saved weekday not shown: ' + d);
+    await box(1).uncheck(); await box(5).uncheck();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeatWeekdays' in JSON.parse(localStorage.getItem('planner-data')).events[0]));
+    ev = (await saved())[0];
+    assert.deepEqual([ev.repeat, ev.start.slice(0, 10)], ['weekly', '2026-11-11']);
+    // 요일을 하나도 고르지 않으면 저장하지 않음
+    await page.locator('.chip', {hasText:'Synthetic MWF class'}).first().click();
+    await box(3).uncheck();
+    await page.locator('#eventForm button[type="submit"]').click();
+    assert((await page.locator('#ev-error').textContent()).includes('요일'), 'Empty weekday selection was saved');
+  });
   await scenario('All-day reminder options name the actual 09:00-based alert time', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
     await page.locator('[data-nav="calendar"]').click();
     await page.locator('#newEvent').click();

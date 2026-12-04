@@ -410,6 +410,13 @@
         <span id="ev-interval-unit">일</span><span>마다 · 반복 종료일</span>
         <input type="date" id="ev-until">
       </div>
+      <div class="row" id="ev-weekdays-row" hidden>
+        <span class="lbl">요일</span>
+        <div id="ev-weekdays" class="weekday-picks" role="group" aria-label="반복할 요일">
+          <label><input type="checkbox" value="0">일</label><label><input type="checkbox" value="1">월</label><label><input type="checkbox" value="2">화</label><label><input type="checkbox" value="3">수</label><label><input type="checkbox" value="4">목</label><label><input type="checkbox" value="5">금</label><label><input type="checkbox" value="6">토</label>
+        </div>
+      </div>
+      <p class="note" id="ev-weekdays-note" hidden>시작 날짜가 고른 요일이 아니면 그 뒤 첫 요일부터 시작해요.</p>
       <div class="row">
         <span class="lbl">알림</span>
         <select id="ev-reminder">

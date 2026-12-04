@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange } = window.Recurrence;
+  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, repeatWeekdays } = window.Recurrence;
   const $ = (sel, root = document) => root.querySelector(sel);
 
   const COLORS = ['#3b82f6', '#ef4444', '#22a06b', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
@@ -2000,6 +2000,15 @@
   let editing = { ev: null, occDate: null };
   let selectedColor = COLORS[0];
   const UNIT = { daily: '일', weekly: '주', monthly: '개월', yearly: '년' };
+  // 여러 요일 반복: 편집 창의 요일 칸(0=일~6=토)
+  const weekdayPicks = (box) => [...box.querySelectorAll('input:checked')].map((i) => Number(i.value)).sort((a, b) => a - b);
+  const setWeekdayPicks = (box, list) => box.querySelectorAll('input').forEach((i) => { i.checked = list.includes(Number(i.value)); });
+  // 시작 날짜가 고른 요일이 아니면 그 뒤 첫 고른 요일로 옮긴 날짜
+  const firstPickedDay = (dateKey, picks) => {
+    const d = parseLocal(dateKey);
+    for (let i = 0; i < 7; i++) if (picks.includes((d.getDay() + i) % 7)) return fmtDate(addDays(d, i));
+    return dateKey;
+  };
 
   function buildSwatches() {
     const box = $('#ev-colors');
@@ -2035,6 +2044,9 @@
     const repeating = rep !== 'none';
     $('#ev-repeat-extra').hidden = !repeating;
     $('#ev-interval-unit').textContent = UNIT[rep] || '일';
+    const startKey = $('#ev-start-date').value;
+    $('#ev-weekdays-row').hidden = rep !== 'weekly';
+    $('#ev-weekdays-note').hidden = rep !== 'weekly' || !startKey || weekdayPicks($('#ev-weekdays')).includes(parseLocal(startKey).getDay());
 
     // 반복 일정은 끝나는 날짜 대신 "반복 종료일"을 쓰므로 종료 날짜는 시작일과 같게 고정
     if (repeating) $('#ev-end-date').value = $('#ev-start-date').value;
@@ -2107,6 +2119,7 @@
     $('#ev-end-date').value = ed;
     $('#ev-end-time').value = et;
     $('#ev-repeat').value = ev?.repeat || 'none';
+    setWeekdayPicks($('#ev-weekdays'), repeatWeekdays(ev) || (sd ? [parseLocal(sd).getDay()] : []));
     $('#ev-interval').value = ev?.repeatInterval || 1;
     $('#ev-until').value = ev?.repeatUntil || '';
     $('#ev-reminder').value = ev?.reminder == null ? '' : String(ev.reminder);
@@ -2139,7 +2152,11 @@
       editing.ev = latest;
     }
     const allDay = $('#ev-allday').checked;
-    const sd = $('#ev-start-date').value;
+    let sd = $('#ev-start-date').value;
+    // 여러 요일 반복: 시작 날짜는 고른 요일 중 첫 날로 맞춥니다(0.1.6은 시작 요일에만 보여 주므로 늘 고른 요일이어야 함).
+    const picks = $('#ev-repeat').value === 'weekly' ? weekdayPicks($('#ev-weekdays')) : null;
+    if (picks && !picks.length) return showError('#ev-error', '반복할 요일을 하나 이상 골라 주세요.');
+    if (picks && sd) sd = firstPickedDay(sd, picks);
     // 반복 일정은 하루짜리 일정으로 저장 (끝나는 날짜는 "반복 종료일"이 정함)
     const point = !allDay && $('#ev-point').checked;
     const ed = point || $('#ev-repeat').value !== 'none' ? sd : ($('#ev-end-date').value || sd);
@@ -2167,7 +2184,12 @@
     if (repeat !== 'none') {
       const dur = parseLocal(end) - parseLocal(start) + (allDay ? DAY_MS : 0);
       const gap = Math.max(1, parseInt($('#ev-interval').value, 10) || 1);
-      const periodMs = { daily: 1, weekly: 7, monthly: 28, yearly: 365 }[repeat] * DAY_MS * gap;
+      let periodMs = { daily: 1, weekly: 7, monthly: 28, yearly: 365 }[repeat] * DAY_MS * gap;
+      // 여러 요일이면 가장 가까운 두 요일 사이가 회차 간격입니다(마지막 요일 → 다음 반복 주의 첫 요일 포함).
+      if (picks && picks.length > 1) {
+        const gaps = picks.slice(1).map((d, i) => d - picks[i]).concat(7 * gap - (picks[picks.length - 1] - picks[0]));
+        periodMs = Math.min(...gaps) * DAY_MS;
+      }
       if (dur > periodMs + 2 * 3600e3) {
         return showError('#ev-error',
           '일정 하나가 반복 간격보다 길어서 회차끼리 겹쳐요. "종료"는 일정 하나가 끝나는 시각이에요. 반복을 끝낼 날짜는 아래 "반복 종료일"에 입력해 주세요.');
@@ -2197,6 +2219,9 @@
       doneOn: { ...(editing.ev?.doneOn || {}) },
       reminder: rem === '' ? null : Number(rem),
     };
+    // 시작 요일 하나뿐이면 요일 칸 없이 예전과 같은 매주 반복으로 저장합니다(0.1.6과 완전히 같음).
+    if (picks && !(picks.length === 1 && picks[0] === parseLocal(sd).getDay())) obj.repeatWeekdays = picks;
+    else delete obj.repeatWeekdays;
 
     if (!$('#ev-done-row').hidden && editing.occDate && $('#ev-done').checked !== isDoneOn(obj, editing.occDate)) {
       setOccDone(obj, editing.occDate, $('#ev-done').checked);
@@ -2740,7 +2765,11 @@
     $('#ev-start-date').addEventListener('change', () => {
       const repeating = $('#ev-repeat').value !== 'none';
       if (repeating || $('#ev-end-date').value < $('#ev-start-date').value) $('#ev-end-date').value = $('#ev-start-date').value;
+      // 요일을 하나만(시작 요일) 골라 둔 상태면 새 시작 요일로 따라 바꿉니다. 여러 요일을 골랐으면 그대로 둡니다.
+      if ($('#ev-start-date').value && weekdayPicks($('#ev-weekdays')).length <= 1) setWeekdayPicks($('#ev-weekdays'), [parseLocal($('#ev-start-date').value).getDay()]);
+      syncEventForm();
     });
+    $('#ev-weekdays').addEventListener('change', syncEventForm);
     $('#eventForm').addEventListener('submit', (e) => { e.preventDefault(); saveEvent(); });
     $('#ev-cancel').addEventListener('click', () => evDlg.close());
     $('#ev-delete-one').addEventListener('click', () => deleteEvent(true));

@@ -125,4 +125,34 @@ const days = (occs) => occs.map((o) => fmtDate(o.start));
   assert.deepStrictEqual(days(occurrencesInRange(weekly, new Date(2026,10,1), new Date(2026,11,1))), ['2026-11-18','2026-11-25']);
 }
 
+// 여러 요일 반복: repeat는 'weekly' 그대로 두고 repeatWeekdays(0=일~6=토) 칸을 더합니다.
+// 0.1.6은 이 칸을 몰라 시작 요일에만 보이므로, 시작 요일은 늘 목록에 들어 있습니다.
+{
+  const mwf = { id:'mwf', start:'2026-11-02T10:00', end:'2026-11-02T11:00', repeat:'weekly', repeatInterval:1, repeatWeekdays:[1,3,5] };
+  assert.deepStrictEqual(days(occurrencesInRange(mwf, new Date(2026,10,1), new Date(2026,10,16))),
+    ['2026-11-02','2026-11-04','2026-11-06','2026-11-09','2026-11-11','2026-11-13']);
+  // 회차마다 같은 시각·길이, 키는 회차 날짜
+  const first = occurrencesInRange(mwf, new Date(2026,10,4), new Date(2026,10,5))[0];
+  assert.deepStrictEqual([first.start.getHours(), first.end - first.start, first.key], [10, 3600000, 'mwf|2026-11-04']);
+  // 시작일 전 요일은 없음, 종료일·예외 적용
+  assert.deepStrictEqual(days(occurrencesInRange({ ...mwf, start:'2026-11-04T10:00', end:'2026-11-04T11:00', repeatUntil:'2026-11-11', exceptions:['2026-11-09'] },
+    new Date(2026,10,1), new Date(2026,11,1))), ['2026-11-04','2026-11-06','2026-11-11']);
+  // 격주: 일요일에 시작하는 주 기준으로 두 주마다
+  assert.deepStrictEqual(days(occurrencesInRange({ ...mwf, repeatInterval:2 }, new Date(2026,10,1), new Date(2026,10,22))),
+    ['2026-11-02','2026-11-04','2026-11-06','2026-11-16','2026-11-18','2026-11-20']);
+  assert.deepStrictEqual(days(occurrencesInRange({ id:'su-mo', start:'2026-11-01', end:'2026-11-01', allDay:true, repeat:'weekly', repeatInterval:2, repeatWeekdays:[0,1] },
+    new Date(2026,10,1), new Date(2026,10,20))), ['2026-11-01','2026-11-02','2026-11-15','2026-11-16']);
+  // 먼 미래 구간도 바로 계산
+  assert.deepStrictEqual(days(occurrencesInRange(mwf, new Date(2031,2,3), new Date(2031,2,10))), ['2031-03-03','2031-03-05','2031-03-07']);
+  // 종일 주말 반복
+  const weekend = { id:'we', start:'2026-11-07', end:'2026-11-07', allDay:true, repeat:'weekly', repeatWeekdays:[6,0] };
+  assert.deepStrictEqual(days(occurrencesInRange(weekend, new Date(2026,10,1), new Date(2026,10,16))), ['2026-11-07','2026-11-08','2026-11-14','2026-11-15']);
+  // 읽을 수 없는 요일 목록은 무시하고 예전처럼 시작 요일에만 반복
+  for (const bad of [[], ['x'], [9], 'mon', null]) {
+    assert.deepStrictEqual(days(occurrencesInRange({ ...mwf, repeatWeekdays: bad }, new Date(2026,10,1), new Date(2026,10,16))), ['2026-11-02','2026-11-09']);
+  }
+  // 매주가 아닌 반복에서는 요일 목록을 쓰지 않음
+  assert.deepStrictEqual(days(occurrencesInRange({ ...mwf, repeat:'daily' }, new Date(2026,10,2), new Date(2026,10,5))), ['2026-11-02','2026-11-03','2026-11-04']);
+}
+
 console.log('recurrence tests passed');
