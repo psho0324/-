@@ -113,6 +113,30 @@ async function scenario(name, fixture, run, native = false) {
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos[0].title.endsWith('edited'));
     assert.deepEqual((await saved()).todos[0].futureField, {note:'synthetic'}, 'Unknown task fields were dropped');
   });
+  await scenario('Saving a moved multi-weekday event keeps unknown fields, aligns the start and moves occurrences per weekday', {
+    ...blank(), settings:{taskTrackingSince:'2099-01-01'},
+    events:[{id:'m1',title:'Synthetic MWF class',start:'2026-11-02T10:00',end:'2026-11-02T11:00',repeat:'weekly',repeatInterval:1,repeatWeekdays:[1,3,5],
+      exceptions:['2026-11-04'],doneOn:{'2026-11-06':1794000000001,'2026-11-09':1794000000002},futureField:{note:'synthetic'},futureList:[2,4]}],
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-01T09:00:00+09:00'));
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')).events[0]);
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('10');
+    await page.locator('.cell[data-date="2026-11-02"] .chip', {hasText:'Synthetic MWF class'}).click();
+    // 고르지 않은 요일(화요일)로 옮기면 고른 요일 중 첫 날(수요일)로 맞춰 저장
+    await page.locator('#ev-start-date').fill('2026-11-10'); await page.locator('#ev-start-date').dispatchEvent('change');
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].start !== '2026-11-02T10:00');
+    const ev = await saved();
+    assert.deepEqual([ev.start, ev.end, ev.repeatWeekdays], ['2026-11-11T10:00', '2026-11-11T11:00', [1,3,5]], 'Start not aligned to a picked weekday');
+    assert.deepEqual([ev.futureField, ev.futureList], [{note:'synthetic'}, [2,4]], 'Unknown event fields were dropped: ' + JSON.stringify(ev));
+    // 첫 수요일 삭제 → 새 첫 수요일, 첫 금요일 완료 → 새 첫 금요일, 둘째 월요일 완료 → 새 둘째 월요일
+    assert.deepEqual(ev.exceptions, ['2026-11-11'], 'Deleted occurrence did not move per weekday');
+    assert.deepEqual(ev.doneOn, {'2026-11-13':1794000000001, '2026-11-23':1794000000002}, 'Completions did not move per weekday');
+    const chip = date => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:'Synthetic MWF class'});
+    assert.deepEqual([await chip('2026-11-11').count(), await chip('2026-11-13').count(), await chip('2026-11-16').count()], [0, 1, 1]);
+    assert(await chip('2026-11-13').evaluate(e => e.classList.contains('done')), 'Moved completion not shown on the calendar');
+  });
   await scenario('Turning repeat off after deleting the first occurrence keeps the event in calendar and search', {
     // 지난 비반복 일정은 달력에 흐리게(밀린 일) 표시되므로 실행 날짜와 무관하도록 추적 시작일을 미래로 둡니다.
     ...blank(), settings:{taskTrackingSince:'2099-01-01'},
