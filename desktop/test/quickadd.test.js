@@ -416,4 +416,11 @@ unread('이번달 계획', '이번달', { kind: 'todo', date: null });
 unread('연말 파티', '연말', { kind: 'todo', date: null, title: '연말 파티' });
 t('연말까지 정리', { kind: 'todo', date: '2026-12-31', title: '정리' });
 t('말 타기 체험', { kind: 'todo', title: '말 타기 체험', date: null, warning: undefined }); // 달 없이 "말"만 있으면 그대로
+// ---- 12/4 결정 (e) 바꾸지 않는 규칙
+t('다음주까지 보고서', { kind: 'todo', date: '2026-11-11', title: '보고서' });       // 다음 주 같은 요일(사용자가 더 알아본 뒤 결정)
+blocked('월~금 출근', '여러 요일');                                                   // 주 없는 요일 범위는 막음
+blocked('이번 주말 3시 등산', '요일');                                                // 주말 + 시각은 막음
+t('오늘 자정까지 신청', { kind: 'todo', date: '2026-11-04', start: null, title: '자정까지 신청' }); // 자정까지는 그날 할 일
+unread('내일부터 휴가', '부터', { kind: 'todo', date: '2026-11-05', title: '휴가' });  // 부터만 있으면 그날 할 일 + 경고
+
 console.log(`\n${n} passed`);
