@@ -141,6 +141,24 @@ let passed = 0;
       await assert.rejects(sync([operation('todos', 'bad', { id: 'bad', title: 42 })]), /planner_invalid_text_field/);
       assert.deepEqual((await sync([], 11)).changes, []);
     });
+    await test('0.1.7 repeat fields on tasks and events pass the 004 validation unchanged; a new repeat kind is still rejected', async () => {
+      // 여러 요일·말일·반복 할 일은 새 칸으로만 더하므로 SQL을 바꾸지 않아도 됩니다.
+      const task = { id: 'repeat-task', title: 'Synthetic stretch', done: false, due: '2026-11-02', repeat: 'weekly', repeatInterval: 1,
+        repeatUntil: '2026-12-31', repeatWeekdays: [1, 3, 5], doneOn: { '2026-11-02': 1793577600000 } };
+      const monthEnd = { id: 'repeat-bill', title: 'Synthetic card bill', done: false, due: '2026-11-30', repeat: 'monthly', repeatInterval: 1,
+        repeatUntil: null, repeatLastDay: true, doneOn: {} };
+      const event = { id: 'repeat-event', title: 'Synthetic wake', allDay: false, timeType: 'point', start: '2026-11-04T07:00', end: '2026-11-04T07:00',
+        repeat: 'weekly', repeatInterval: 1, repeatUntil: null, repeatWeekdays: [1, 2, 3, 4, 5], exceptions: [], doneOn: {} };
+      const lastDay = { id: 'repeat-rent', title: 'Synthetic rent', allDay: true, timeType: 'allDay', start: '2026-11-30', end: '2026-11-30',
+        repeat: 'monthly', repeatInterval: 1, repeatUntil: null, repeatLastDay: true, exceptions: [] };
+      await newAccount();
+      const response = await sync([operation('todos', task.id, task), operation('todos', monthEnd.id, monthEnd),
+        operation('events', event.id, event), operation('events', lastDay.id, lastDay)]);
+      assert.equal(response.acks.length, 4);
+      const stored = Object.fromEntries(response.changes.map((c) => [c.id, c.data]));
+      assert.deepEqual([stored[task.id], stored[monthEnd.id], stored[event.id], stored[lastDay.id]], [task, monthEnd, event, lastDay]);
+      await assert.rejects(sync([operation('events', 'repeat-new-kind', { ...event, id: 'repeat-new-kind', repeat: 'weekdays' })], response.cursor), /planner_invalid/);
+    });
     await test('The JS journal and actual SQL RPC agree across lost ACK, later edits and paged pulls', async () => {
       let state = S.createState({ accountId: other, deviceId: crypto.randomUUID(), data: { todos: [{ id: 'e2e', title: 'One' }] } });
       await as(other);
