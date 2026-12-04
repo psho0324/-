@@ -251,6 +251,13 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#quickInput').fill('연초 Synthetic groceries');
     assert(!(await page.locator('#quickOk').isDisabled()), 'An unread word must warn, not block');
     assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.');
+    // 0.1.8: 요일만 붙여 쓴 "월수금"은 경고에 쓰는 법을 함께 보여 주고, 안내의 예시는 하나씩 따옴표로 묶어요.
+    await page.locator('#quickInput').fill('월수금 Synthetic gym');
+    assert(!(await page.locator('#quickOk').isDisabled()), '월수금 must warn, not block');
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '“월수금”은 날짜로 읽지 못했어요. 매주 반복이면 “매주 월수금 …”처럼 써 주세요.');
+    const help = await page.locator('#quickDialog .note').textContent();
+    for (const e of ['“매일 7시 기상”', '“매주 월요일”', '“매주 월수금”', '“평일마다”', '“월~금 9시 출근”', '“오늘부터 1월 1일까지”'])
+      assert(help.includes(e), `Quick add help lacks ${e}: ${help}`);
     // 일정으로 바꿔 저장하면 기간 종일 일정, 지정 없이 저장하면 말일 마감 할 일
     await page.locator('#quickInput').fill('월중 Synthetic period event');
     await page.locator('[data-qkind="event"]').click();

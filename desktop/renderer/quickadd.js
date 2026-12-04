@@ -611,7 +611,11 @@
     const unread = title.match(/(^|\s)((?:이번|다음|다다음|저번|지난)\s*(?:주(?:말)?|달)|주말|말일|월말|월초|연말(?!\s*정산)|올해\s*말|연초|\d+\s*일\s*(?:간|동안)|[일월화수목금토]요일|매일|매주|매달|매월|매년|격주|오늘|내일|모레|글피|어제|[월화수목금토일]{3,}|화목|월수|월금|수금|토일|월화|목금|금토|화수)(?=\s|$|에|까지|부터|마다)/);
     // "월부터 회의"처럼 범위가 아닌 곳의 한 글자 요일은 날짜로 읽지 않고 쓰는 법을 알려 줍니다("일부터"의 일은 업무일 수 있어 뺌).
     const loneDay = title.match(/(^|\s)([월화수목금토])(부터|까지)(?=\s|$)/);
+    // "월수금"처럼 요일만 붙여 쓴 말은 매주 반복으로 쓰는 법을 함께 알려 줍니다. 받침이 있으면 "은", 없으면 "는"입니다.
+    const dayWord = unread && /^[월화수목금토일]+$/.test(unread[2]) ? unread[2] : null;
+    const topic = (w) => ((w.charCodeAt(w.length - 1) - 0xac00) % 28 ? '은' : '는');
     if (holidayWarning) out.warning = holidayWarning;
+    else if (dayWord) out.warning = `“${dayWord}”${topic(dayWord)} 날짜로 읽지 못했어요. 매주 반복이면 “매주 ${dayWord} …”처럼 써 주세요.`;
     else if (loneDay) out.warning = `“${loneDay[2]}${loneDay[3]}”는 날짜로 읽지 못했어요. 요일이면 “${loneDay[2]}요일${loneDay[3]} …”처럼 써 주세요.`;
     else if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
     else if (fromOnly) out.warning = '“부터”만 있고 끝 날짜가 없어요. 기간이면 “…까지”도 넣어 주세요.';

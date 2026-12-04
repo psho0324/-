@@ -612,4 +612,26 @@ t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', wa
   for (const s of ['12월 24일부터 26일까지 10시 학회', '내일부터 3일간 9시 교육', '다음 주 월~금 9시 출근'])
     assert.ok(!/“매일”을 넣어/.test(p2(s).error || ''), s);
 }
+// ---- 4. 빠른 추가 아래 안내: 예시를 하나씩 따옴표로 묶고, 따옴표 안의 예시는 그대로 입력해도 막히거나 경고가 나오지 않음
+{
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../renderer/index.html'), 'utf8');
+  const dialog = html.slice(html.indexOf('<dialog id="quickDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="quickDialog"')));
+  const note = (dialog.match(/<p class="note">([\s\S]*?)<\/p>/) || [])[1] || '';
+  const examples = [...note.matchAll(/“([^”]+)”/g)].map((x) => x[1]);
+  for (const e of ['매일 7시 기상', '매주 월요일', '매주 월수금', '평일마다', '월~금 9시 출근', '오늘부터 1월 1일까지'])
+    assert.ok(examples.includes(e), `안내에 “${e}” 예시가 없음: ${note}`);
+  // 따옴표 밖에 남은 예시가 없음: 구분용 낱말(날짜:·시간: 등)과 설명만 남음
+  const outside = note.replace(/“[^”]+”/g, '').replace(/\([^)]*\)/g, '');
+  assert.ok(!/[0-9]|매일|매주|매달|오늘|내일|마다|부터|까지/.test(outside), '따옴표로 묶지 않은 예시: ' + outside);
+  for (const e of examples) {
+    const r = p2(e);
+    assert.ok(!r.invalid && !r.warning, `안내 예시 “${e}”: ${r.error || r.warning}`);
+  }
+  n++; console.log(`PASS 빠른 추가 안내 예시 ${examples.length}개를 따옴표로 묶고 모두 읽음`);
+}
+// "월수금"처럼 요일만 붙여 쓴 말은 경고에 쓰는 법을 함께 보여 줌(받침에 따라 은/는)
+w2('월수금 헬스', '“월수금”은 날짜로 읽지 못했어요. 매주 반복이면 “매주 월수금 …”처럼 써 주세요.', { kind: 'todo', title: '월수금 헬스', repeat: 'none' });
+w2('화목 7시 요가', ['“화목”은 날짜로', '“매주 화목 …”'], { kind: 'event', repeat: 'none' });
+w2('월수 수영', ['“월수”는 날짜로', '“매주 월수 …”']);
+w2('연초 계획', '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.'); // 요일이 아닌 말은 지금 문구 그대로
 console.log(`\n${n} passed`);
