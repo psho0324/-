@@ -8,6 +8,7 @@
 //           시각이 있는 반복은 일정, 시각 없는 반복은 반복 할 일(date = 첫 회차)입니다. "일정:"을 붙이면 종일 반복 일정.
 //   todo : date(마감일, 없으면 null. 반복 할 일이면 첫 회차)
 //   warning: 날짜처럼 보이지만 읽지 못해 제목에 남은 말(막지는 않고 미리보기에서 알림)
+//   notice: 읽은 대로 만들지만 헷갈릴 수 있어 미리보기에서 알려 주는 안내(주 없이 쓴 "월~금" = 매주 반복)
 (function (root) {
   // 공휴일 이름(크리스마스·설날·추석…)은 앱의 공휴일 표(holidays.js)로 읽습니다. 화면에서는 holidays.js가 먼저 로드돼요.
   const Holidays = typeof module !== 'undefined' && module.exports ? require('./holidays.js') : root.Holidays;
@@ -157,8 +158,10 @@
     // 주를 붙이지 않은 요일 범위(월~금)는 그 요일들의 매주 반복입니다(0.1.8 결정, "매일"이 같이 있어도 같음).
     // 금~월처럼 주를 넘는 범위는 금·토·일·월입니다. "다음 주 월~금"처럼 주를 붙인 범위는 위에서 기간으로 바꿨습니다.
     let dayRange = false;
-    rest = rest.replace(new RegExp(`(^|\\s)(${D})~(${D})(?:\\s*마다)?(?=\\s|$|에)`, 'g'), (all, pre, a, b) => {
+    let bareRange = null; // "매주"·"마다" 없이 쓴 요일 범위(월~금): 매주 반복으로 만든다는 것을 미리보기에서 알려 줍니다
+    rest = rest.replace(new RegExp(`(^|\\s)(${D})~(${D})(\\s*마다)?(?=\\s|$|에)`, 'g'), (all, pre, a, b, every, offset, str) => {
       dayRange = true;
+      if (!every && !bareRange && !new RegExp(`${WEEK_EVERY}\\s*$`).test(str.slice(0, offset + pre.length))) bareRange = `${a}~${b}`;
       if (a === b) return `${pre}${a}요일마다`;
       let days = a;
       for (let i = DOW.indexOf(a); DOW[i] !== b; ) { i = (i + 1) % 7; days += DOW[i]; }
@@ -659,6 +662,11 @@
       out.date = due ? key(due) : null;
       if (periodSpan) out.periodStart = key(date); // 일정으로 바꾸면 이 날부터 마감일까지 종일 일정
       if (until) out.repeatUntil = key(until);
+    }
+    // 주 없이 쓴 "월~금"은 매주 반복인지 한 주만인지 헷갈리므로, 매주 반복으로 만든다는 것과 한 주만 하는 법을 알려 줍니다.
+    if (bareRange && out.repeat === 'weekly') {
+      const topic = (bareRange.charCodeAt(bareRange.length - 1) - 0xac00) % 28 ? '은' : '는';
+      out.notice = `“${bareRange}”${topic} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${bareRange} …”, “다음 주 ${bareRange} …”처럼 주를 붙여 주세요.`;
     }
     // 반복 종료일까지 회차가 하나뿐이면 날짜를 잘못 읽었을 수 있어 미리보기에서 알립니다(막지는 않음).
     if (out.repeat !== 'none' && out.repeatUntil && Recurrence) {

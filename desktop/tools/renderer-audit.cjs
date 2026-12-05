@@ -256,7 +256,7 @@ async function scenario(name, fixture, run, native = false) {
     assert(!(await page.locator('#quickOk').isDisabled()), '월수금 must warn, not block');
     assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '“월수금”은 날짜로 읽지 못했어요. 매주 반복이면 “매주 월수금 …”처럼 써 주세요.');
     const help = await page.locator('#quickDialog .note').textContent();
-    for (const e of ['“매일 7시 기상”', '“매주 월요일”', '“매주 월수금”', '“평일마다”', '“월~금 9시 출근”', '“오늘부터 1월 1일까지”'])
+    for (const e of ['“매일 7시 기상”', '“매주 월요일”', '“매주 월수금”', '“평일마다”', '“월~금 9시 출근”(매주)', '“오늘부터 1월 1일까지”', '“다음 주 월~금 출장”(그 주만)'])
       assert(help.includes(e), `Quick add help lacks ${e}: ${help}`);
     // 일정으로 바꿔 저장하면 기간 종일 일정, 지정 없이 저장하면 말일 마감 할 일
     await page.locator('#quickInput').fill('월중 Synthetic period event');
@@ -314,6 +314,16 @@ async function scenario(name, fixture, run, native = false) {
     assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-09', 'weekly', undefined]);
 
     // 0.1.8: 주를 붙이지 않은 요일 범위는 그 요일들의 매주 반복이에요("매일"이 같이 있어도 같음). 12/4에는 막았어요.
+    // 매주 반복인지 한 주만인지 헷갈리므로 미리보기에 안내(경고가 아님)로 알려 주고, "매주"를 직접 쓰면 안내하지 않아요.
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('월~금 9시 Synthetic notice');
+    assert(!(await page.locator('#quickOk').isDisabled()), 'A bare weekday range must not be blocked');
+    assert.equal(await page.locator('#quickPreview .qk-notice').textContent(),
+      '“월~금”은 매주 반복으로 만들어요. 한 주만이면 “이번 주 월~금 …”, “다음 주 월~금 …”처럼 주를 붙여 주세요.');
+    assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'The weekly notice is not a warning');
+    await page.locator('#quickInput').fill('매주 월~금 9시 Synthetic notice');
+    assert.equal(await page.locator('#quickPreview .qk-notice').count(), 0, 'An explicit 매주 needs no notice');
+    await page.locator('#quickCancel').click();
     preview = await add('월~금 Synthetic commute');
     assert(preview.startsWith('할 일') && preview.includes('매주 평일 반복'), 'Bare weekday range preview: ' + preview);
     todo = (await saved()).todos.find(t => t.title === 'Synthetic commute');

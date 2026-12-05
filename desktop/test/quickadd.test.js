@@ -587,6 +587,19 @@ t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', wa
   for (const s of ['월~금 9시 출근', '월요일~금요일 출근', '월~금 출근']) assert.ok(!/요일 범위/.test(p2(s).error || ''), s);
   b2('주중 7시 기상', '평일마다'); // "평일"·"주중"만 쓴 경우는 지금처럼 막고 쓰는 법을 알려 줌
 }
+// 2-1. 주 없이 쓴 요일 범위는 매주 반복인지 한 주만인지 헷갈리므로, 미리보기에 매주 반복으로 만든다는 것과
+// 한 주만 하는 법을 알기 쉽게 알려 줌(경고가 아니라 안내. 저장은 그대로 됨). "매주"·"마다"를 직접 쓰거나 주를 붙이면 안내 없음
+{
+  const notice = (range, topic) => `“${range}”${topic} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${range} …”, “다음 주 ${range} …”처럼 주를 붙여 주세요.`;
+  t2('월~금 9시 출근', { notice: notice('월~금', '은'), warning: undefined });
+  t2('월부터 금욜까지 매일 9시 출근', { notice: notice('월~금', '은') });
+  t2('월요일부터 금요일까지 9시 출근', { notice: notice('월~금', '은') });
+  t2('월~금 영어 공부', { kind: 'todo', notice: notice('월~금', '은') });
+  t2('월~수 운동', { notice: notice('월~수', '는') });        // 받침 없는 끝 글자는 "는"
+  t2('토~일 등산', { notice: notice('토~일', '은') });
+  for (const s of ['매주 월~금 9시 출근', '월~금마다 9시 출근', '격주 월~수 스터디', '평일마다 9시 출근', '다음 주 월~금 9시 출근', '다음 주 월~금 출장', '이번 주 월~수 출장', '매일 7시 기상'])
+    t2(s, { notice: undefined });
+}
 // ---- 3. 기간 + 시각 하나 = 기간 안에 매일 그 시각(12/4까지는 "매일을 넣어 주세요"로 막았음)
 {
   const conf = { kind: 'event', title: '학회', start: '2026-12-24T10:00', end: '2026-12-24T10:00', repeat: 'daily', repeatInterval: 1, repeatUntil: '2026-12-26', repeatWeekdays: undefined };
@@ -618,8 +631,10 @@ t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', wa
   const dialog = html.slice(html.indexOf('<dialog id="quickDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="quickDialog"')));
   const note = (dialog.match(/<p class="note">([\s\S]*?)<\/p>/) || [])[1] || '';
   const examples = [...note.matchAll(/“([^”]+)”/g)].map((x) => x[1]);
-  for (const e of ['매일 7시 기상', '매주 월요일', '매주 월수금', '평일마다', '월~금 9시 출근', '오늘부터 1월 1일까지'])
+  for (const e of ['매일 7시 기상', '매주 월요일', '매주 월수금', '평일마다', '월~금 9시 출근', '오늘부터 1월 1일까지', '다음 주 월~금 출장'])
     assert.ok(examples.includes(e), `안내에 “${e}” 예시가 없음: ${note}`);
+  // 주 없는 월~금은 매주, 주를 붙인 월~금은 그 주만이라는 것을 예시 바로 옆에 적음
+  assert.ok(note.includes('“월~금 9시 출근”(매주)') && note.includes('“다음 주 월~금 출장”(그 주만)'), '월~금 예시에 매주/그 주만 설명이 없음: ' + note);
   // 따옴표 밖에 남은 예시가 없음: 구분용 낱말(날짜:·시간: 등)과 설명만 남음
   const outside = note.replace(/“[^”]+”/g, '').replace(/\([^)]*\)/g, '');
   assert.ok(!/[0-9]|매일|매주|매달|오늘|내일|마다|부터|까지/.test(outside), '따옴표로 묶지 않은 예시: ' + outside);
