@@ -340,10 +340,13 @@ async function scenario(name, fixture, run, native = false) {
     assert(preview.startsWith('할 일') && preview.includes('매주 평일 반복'), 'Bare weekday range preview: ' + preview);
     todo = (await saved()).todos.find(t => t.title === 'Synthetic commute');
     assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-04', 'weekly', [1, 2, 3, 4, 5]]);
+    // 안내·경고는 미리보기에만 보이고 저장 자료에는 들어가지 않아요(저장 형식 그대로).
+    assert(!('notice' in todo) && !('warning' in todo), 'Preview notice must not be saved: ' + JSON.stringify(todo));
     preview = await add('월부터 금욜까지 매일 9시 Synthetic shift');
     assert(preview.startsWith('일정') && preview.includes('매주 평일 반복'), 'One-letter weekday range preview: ' + preview);
     const shift = (await saved()).events.find(e => e.title === 'Synthetic shift');
     assert.deepEqual([shift.start, shift.repeat, shift.repeatWeekdays], ['2026-11-04T09:00', 'weekly', [1, 2, 3, 4, 5]]);
+    assert(!('notice' in shift) && !('warning' in shift), 'Preview notice must not be saved: ' + JSON.stringify(shift));
     // 0.1.8: 기간 + 시각 하나는 기간 안에 매일 그 시각이에요. 12/4까지는 "매일"을 넣으라고 막았어요.
     preview = await add('12월 24일부터 26일까지 10시 Synthetic conference');
     assert(preview.startsWith('일정') && preview.includes('매일 반복'), 'Range with one time preview: ' + preview);
@@ -357,6 +360,10 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#quickInput').fill('11월 17일까지 매주 화요일 Synthetic twice');
     assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'Two occurrences must not warn');
     await page.locator('#quickCancel').click();
+    await add('11월 10일까지 매주 화요일 Synthetic once');
+    const once = (await saved()).todos.find(t => t.title === 'Synthetic once');
+    assert.deepEqual([once.repeat, once.repeatUntil], ['weekly', '2026-11-10']);
+    assert(!('notice' in once) && !('warning' in once), 'Preview warning must not be saved: ' + JSON.stringify(once));
   });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
