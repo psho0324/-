@@ -161,6 +161,24 @@ let passed = 0;
       assert.deepEqual([stored[task.id], stored[monthEnd.id], stored[event.id], stored[lastDay.id]], [task, monthEnd, event, lastDay]);
       await assert.rejects(sync([operation('events', 'repeat-new-kind', { ...event, id: 'repeat-new-kind', repeat: 'weekdays' })], response.cursor), /planner_invalid/);
     });
+    await test('Nth-weekday and lunar yearly repeat fields pass the 004 validation unchanged without SQL changes', async () => {
+      // N번째 요일(repeatNth)·음력 매년(repeatLunar)은 repeat 값(monthly·yearly)은 그대로 두고 새 칸만 더합니다.
+      const nthTask = { id: 'nth-task', title: 'Synthetic book club', done: false, due: '2026-11-27', repeat: 'monthly', repeatInterval: 1,
+        repeatUntil: null, repeatNth: -1, doneOn: {} };
+      const lunarTask = { id: 'lunar-task', title: 'Synthetic memorial', done: false, due: '2027-04-09', repeat: 'yearly', repeatInterval: 1,
+        repeatUntil: null, repeatLunar: true, doneOn: {} };
+      const nthEvent = { id: 'nth-event', title: 'Synthetic team sync', allDay: false, timeType: 'range', start: '2026-12-07T10:00', end: '2026-12-07T11:00',
+        repeat: 'monthly', repeatInterval: 2, repeatUntil: null, repeatNth: 1, exceptions: ['2027-02-01'], doneOn: {} };
+      const lunarEvent = { id: 'lunar-event', title: 'Synthetic family dinner', allDay: true, timeType: 'allDay', start: '2027-04-09', end: '2027-04-09',
+        repeat: 'yearly', repeatInterval: 1, repeatUntil: null, repeatLunar: true, exceptions: [] };
+      await newAccount();
+      const response = await sync([operation('todos', nthTask.id, nthTask), operation('todos', lunarTask.id, lunarTask),
+        operation('events', nthEvent.id, nthEvent), operation('events', lunarEvent.id, lunarEvent)]);
+      assert.equal(response.acks.length, 4);
+      assert.deepEqual(response.acks.map((a) => a.rejected || null), [null, null, null, null]);
+      const stored = Object.fromEntries(response.changes.map((c) => [c.id, c.data]));
+      assert.deepEqual([stored[nthTask.id], stored[lunarTask.id], stored[nthEvent.id], stored[lunarEvent.id]], [nthTask, lunarTask, nthEvent, lunarEvent]);
+    });
     await test('The JS journal and actual SQL RPC agree across lost ACK, later edits and paged pulls', async () => {
       let state = S.createState({ accountId: other, deviceId: crypto.randomUUID(), data: { todos: [{ id: 'e2e', title: 'One' }] } });
       await as(other);

@@ -453,4 +453,24 @@ test('0.1.7 repeat fields on tasks and events pass the sync check and reach anot
   assert.deepEqual(S.heldItems(held).map(i => [i.kind, i.label]), [['events', 'Synthetic wake']]);
   assert.equal(S.pendingCount(held), 0);
 });
+// N번째 요일(repeatNth)·음력 매년(repeatLunar)도 0.1.7 규칙대로 새 칸만 더하므로 동기화 검사를 그대로 통과합니다.
+test('Nth-weekday and lunar yearly repeat fields pass the sync check and reach another device unchanged', () => {
+  const tasks = [
+    { id: 'rt-nth', title: 'Synthetic book club', done: false, due: '2026-11-27', repeat: 'monthly', repeatInterval: 1, repeatUntil: null, repeatNth: -1, doneOn: {} },
+    { id: 'rt-lunar', title: 'Synthetic memorial', done: false, due: '2027-04-09', repeat: 'yearly', repeatInterval: 1, repeatUntil: null, repeatLunar: true, doneOn: {} },
+  ];
+  const events = [
+    { id: 're-nth', title: 'Synthetic team sync', allDay: false, timeType: 'range', start: '2026-12-07T10:00', end: '2026-12-07T11:00',
+      repeat: 'monthly', repeatInterval: 2, repeatUntil: null, repeatNth: 1, exceptions: ['2027-02-01'], doneOn: {} },
+    { id: 're-lunar', title: 'Synthetic family dinner', allDay: true, timeType: 'allDay', start: '2027-04-09', end: '2027-04-09',
+      repeat: 'yearly', repeatInterval: 1, repeatUntil: null, repeatLunar: true, exceptions: [], doneOn: {} },
+  ];
+  const server = new Server();
+  const state = exchange(server, fresh(data(tasks, { events })));
+  assert.equal(S.pendingCount(state), 0);
+  assert.deepEqual(S.heldItems(state), []);
+  const second = exchange(server, fresh(data()));
+  assert.deepEqual(visible(second).todos, tasks);
+  assert.deepEqual(visible(second).events, events);
+});
 console.log(passed + ' offline sync core checks passed');
