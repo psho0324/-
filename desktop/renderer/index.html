@@ -425,6 +425,18 @@
       </div>
       <p class="note" id="ev-weekdays-note" hidden>시작 날짜가 고른 요일이 아니면 그 뒤 첫 요일부터 시작해요.</p>
       <label class="row" id="ev-lastday-row" hidden><input type="checkbox" id="ev-lastday"> 매달 마지막 날(말일)에 반복 <span class="muted">· 시작 날짜가 있는 달의 말일부터</span></label>
+      <div class="row" id="ev-nth-row" hidden>
+        <span class="lbl">요일로</span>
+        <select id="ev-nth" aria-label="매달 몇 번째 요일에 반복">
+          <option value="">안 함 (날짜로 반복)</option>
+          <option value="1">첫 번째</option>
+          <option value="2">두 번째</option>
+          <option value="3">세 번째</option>
+          <option value="4">네 번째</option>
+          <option value="-1">마지막</option>
+        </select>
+      </div>
+      <p class="note" id="ev-nth-note" hidden></p>
       <div class="row">
         <span class="lbl">알림</span>
         <select id="ev-reminder">
@@ -489,6 +501,18 @@
         </div>
       </div>
       <label class="row" id="td-lastday-row" hidden><input type="checkbox" id="td-lastday"> 매달 마지막 날(말일)에 반복 <span class="muted">· 시작일이 있는 달의 말일부터</span></label>
+      <div class="row" id="td-nth-row" hidden>
+        <span class="lbl">요일로</span>
+        <select id="td-nth" aria-label="매달 몇 번째 요일에 반복">
+          <option value="">안 함 (날짜로 반복)</option>
+          <option value="1">첫 번째</option>
+          <option value="2">두 번째</option>
+          <option value="3">세 번째</option>
+          <option value="4">네 번째</option>
+          <option value="-1">마지막</option>
+        </select>
+      </div>
+      <p class="note" id="td-nth-note" hidden></p>
       <p class="note" id="td-repeat-note" hidden>반복 할 일은 날짜마다 따로 체크해요. 지난 날짜를 체크하지 않아도 밀린 할 일에 쌓이지 않아요.</p>
       <div class="row">
         <span class="lbl">우선순위</span>

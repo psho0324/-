@@ -472,6 +472,69 @@ async function scenario(name, fixture, run, native = false) {
     ev = (await saved())[0];
     assert.deepEqual([ev.repeat, ev.start], ['monthly', '2026-11-30']);
   });
+  await scenario('The editors and quick add repeat on the Nth weekday of every month', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T08:00:00+09:00')); // 화요일(11월 둘째 화요일)
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#newEvent').click();
+    await page.locator('#ev-title').fill('Synthetic team sync');
+    await page.locator('#ev-start-date').fill('2026-11-10'); await page.locator('#ev-start-date').dispatchEvent('change');
+    await page.locator('#ev-start-time').fill('10:00'); await page.locator('#ev-end-time').fill('11:00');
+    assert(await page.locator('#ev-nth-row').isHidden(), 'Nth weekday option shown without a monthly repeat');
+    await page.locator('#ev-repeat').selectOption('monthly');
+    assert(await page.locator('#ev-nth-row').isVisible(), 'Nth weekday option missing for a monthly repeat');
+    assert.equal(await page.locator('#ev-nth option[value="1"]').textContent(), '첫 번째 화요일');
+    assert.equal(await page.locator('#ev-nth option[value="-1"]').textContent(), '마지막 화요일');
+    await page.locator('#ev-nth').selectOption('2');
+    assert.equal(await page.locator('#ev-nth-note').textContent(), '매달 두 번째 화요일에 반복해요.');
+    await page.locator('#ev-nth').selectOption('1');
+    assert.match(await page.locator('#ev-nth-note').textContent(), /시작 날짜는 두 번째 화요일[\s\S]*첫 번째 화요일부터/);
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events.length === 1);
+    let ev = (await saved()).events[0];
+    // 11월 첫째 화요일(11/3)은 지나서 12월 첫째 화요일부터. repeat 값은 그대로 monthly
+    assert.deepEqual([ev.repeat, ev.repeatNth, ev.start, ev.end], ['monthly', 1, '2026-12-01T10:00', '2026-12-01T11:00']);
+    await page.locator('#dp-year').selectOption('2027'); await page.locator('#dp-month').selectOption('0');
+    const on = async (date, title) => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:title}).count();
+    assert.deepEqual([await on('2027-01-05', 'Synthetic team sync'), await on('2027-01-01', 'Synthetic team sync')], [1, 0]);
+    await page.locator(`.cell[data-date="2027-01-05"] .chip`, {hasText:'Synthetic team sync'}).click();
+    assert.equal(await page.locator('#ev-nth').inputValue(), '1', 'Saved Nth weekday not shown');
+    // 말일을 켜면 요일 선택은 사라지고 말일 반복으로 저장
+    await page.locator('#ev-lastday').check();
+    assert(await page.locator('#ev-nth-row').isHidden(), 'Nth weekday still offered with month-end');
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events[0].repeatLastDay === true);
+    ev = (await saved()).events[0];
+    assert.equal('repeatNth' in ev, false);
+    // 할 일: 매달 마지막 금요일
+    await page.locator('[data-nav="todos"]').click();
+    await page.locator('#todo-create').click();
+    await page.locator('#td-title').fill('Synthetic book club');
+    await page.locator('#td-due').fill('2026-11-27'); await page.locator('#td-due').dispatchEvent('change');
+    await page.locator('#td-repeat').selectOption('monthly');
+    assert.equal(await page.locator('#td-nth option[value="-1"]').textContent(), '마지막 금요일');
+    await page.locator('#td-nth').selectOption('-1');
+    assert.equal(await page.locator('#td-nth-note').textContent(), '매달 마지막 금요일에 반복해요.');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos.some(t => t.title === 'Synthetic book club'));
+    let club = (await saved()).todos.find(t => t.title === 'Synthetic book club');
+    assert.deepEqual([club.due, club.repeat, club.repeatNth, club.repeatInterval], ['2026-11-27', 'monthly', -1, 1]);
+    await page.locator('.todo-title', {hasText:'Synthetic book club'}).click();
+    assert.equal(await page.locator('#td-nth').inputValue(), '-1');
+    await page.locator('#td-repeat').selectOption('none');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeat' in JSON.parse(localStorage.getItem('planner-data')).todos.find(t => t.title === 'Synthetic book club')));
+    club = (await saved()).todos.find(t => t.title === 'Synthetic book club');
+    assert.equal('repeatNth' in club, false);
+    // 빠른 추가: 미리보기에 "매달 첫 번째 월요일"이 보이고 그대로 저장
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('매달 첫째 주 월요일 Synthetic report');
+    assert.match(await page.locator('#quickPreview').textContent(), /매달 첫 번째 월요일 반복/);
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos.some(t => t.title === 'Synthetic report'));
+    const report = (await saved()).todos.find(t => t.title === 'Synthetic report');
+    assert.deepEqual([report.due, report.repeat, report.repeatNth], ['2026-12-07', 'monthly', 1]);
+  });
   await scenario('A repeating task is checked per day, shows on its days and home, and never piles up as overdue', {
     ...blank(), settings:{taskTrackingSince:'2026-11-01'},
     todos:[

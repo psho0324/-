@@ -301,9 +301,8 @@ t('금주에 성공', { kind: 'todo', title: '금주에 성공', date: null, war
 blocked('음력 3월 3일 제사', '음력 날짜는 아직 못 읽어요');
 blocked('음력 12/1 차례', '음력 날짜는 아직 못 읽어요');
 t('음력 생일 챙기기', { kind: 'todo', title: '음력 생일 챙기기', date: null }); // 날짜가 없으면 제목 그대로
-// N번째 요일 반복은 저장할 수 없어 막고, 한 번만 있는 N번째 요일은 그 달의 날짜로 읽습니다.
-blocked('매달 첫째 주 월요일 회의', '번째 요일');
-blocked('매월 마지막 주 금요일 회식', '번째 요일');
+// N번째 요일 반복은 매달·N개월마다만 만들고(repeatNth), 한 번만 있는 N번째 요일은 그 달의 날짜로 읽습니다.
+// (예전에는 저장할 칸이 없어 "매달 첫째 주 월요일"·"매월 마지막 주 금요일"을 막았습니다. 아래 N번째 요일 반복 표 참고)
 blocked('매년 11월 넷째 주 목요일 모임', '번째 요일');
 t('다음달 첫째 주 월요일 회의', { kind: 'todo', date: '2026-12-07', title: '회의' });
 t('다음 달 셋째 주 수요일 오후 7시 회의', { kind: 'event', start: '2026-12-16T19:00', title: '회의' });
@@ -368,6 +367,24 @@ unread('2051년 설날 여행', '2050', { kind: 'todo', date: null, title: '2051
   const r = parse('설날 세배', new Date(2050, 9, 1, 9, 0), cats);
   assert.ok(!r.invalid && r.date === null && (r.warning || '').includes('2024~2050'), JSON.stringify(r)); n++;
 }
+// ---- N번째 요일 반복(repeat: monthly + repeatNth 1~4, -1 = 마지막). 요일은 첫 회차 날짜의 요일 (기준 2026-11-04 수 14:00)
+t('매달 첫째 주 월요일 회의', { kind: 'todo', repeat: 'monthly', repeatInterval: 1, repeatNth: 1, date: '2026-12-07', title: '회의' }); // 11/2는 지남
+t('매월 마지막 주 금요일 회식', { kind: 'todo', repeat: 'monthly', repeatNth: -1, date: '2026-11-27', title: '회식' });
+t('매달 마지막 금요일 저녁 7시 회식', { kind: 'event', repeat: 'monthly', repeatNth: -1, start: '2026-11-27T19:00', title: '회식' });
+t('매월 셋째 수요일 저녁 7시 스터디', { kind: 'event', repeat: 'monthly', repeatNth: 3, start: '2026-11-18T19:00', title: '스터디' });
+t('매달 둘째 화요일 오후 3시 정기검진', { kind: 'event', repeatNth: 2, start: '2026-11-10T15:00', title: '정기검진' });
+t('매달 넷째 주 목요일 독서 모임', { kind: 'todo', repeatNth: 4, date: '2026-11-26', title: '독서 모임' });
+t('격월 첫째 월요일 점검', { kind: 'todo', repeat: 'monthly', repeatInterval: 2, repeatNth: 1, date: '2026-12-07', title: '점검' });
+t('2개월마다 첫째 주 월요일 점검', { repeat: 'monthly', repeatInterval: 2, repeatNth: 1, date: '2026-12-07', title: '점검' });
+t('12월 1일부터 매달 첫째 주 수요일 회의', { repeat: 'monthly', repeatNth: 1, date: '2026-12-02', title: '회의' });
+t('매달 첫째 주 월요일 10시 회의', { kind: 'event', repeatNth: 1, start: '2026-12-07T10:00', title: '회의' });
+t('매달 첫째 수요일 회의', { repeatNth: 1, date: '2026-11-04', title: '회의' }); // 오늘이 첫째 수요일
+t('매달 15일 정산', { repeat: 'monthly', repeatNth: undefined, date: '2026-11-15' }); // 날짜 반복은 그대로
+t('격월 15일 정산', { repeat: 'monthly', repeatInterval: 2, date: '2026-11-15', title: '정산' });
+blocked('매달 다섯째 토요일 모임', '마지막');                  // 다섯째 주는 없는 달이 있음
+blocked('매주 첫째 월요일 회의', '번째 요일');
+blocked('매일 첫째 주 월요일 회의', '번째 요일');
+blocked('매달 15일 첫째 주 월요일 회의', '번째 요일');          // 날짜와 N번째 요일을 같이 쓰면 어느 쪽인지 모름
 // ---- 12/4 결정 (c) N일간·N일 동안 = 시작일(없으면 오늘)부터 N일. 할 일이면 마지막 날이 마감
 t('내일부터 3일간 휴가', { kind: 'event', allDay: true, start: '2026-11-05', end: '2026-11-07', title: '휴가', warning: undefined });
 t('3일 동안 출장', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-06', title: '출장' });

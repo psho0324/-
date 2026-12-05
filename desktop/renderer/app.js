@@ -8,7 +8,7 @@
   window.addEventListener('error', (e) => reportScreenError('screen', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => reportScreenError('promise', e.reason));
 
-  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, repeatWeekdays, moveOccurrenceKeys } = window.Recurrence;
+  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, repeatWeekdays, repeatNth, nthWeekdayOf, moveOccurrenceKeys } = window.Recurrence;
   const $ = (sel, root = document) => root.querySelector(sel);
 
   const COLORS = ['#3b82f6', '#ef4444', '#22a06b', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
@@ -391,7 +391,7 @@
   const TODO_REPEATS = ['daily', 'weekly', 'monthly', 'yearly'];
   const isRepeatingTodo = (t) => TODO_REPEATS.includes(t.repeat) && typeof t.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.due);
   const todoSeries = (t) => ({ id: t.id, start: t.due, end: t.due, allDay: true, repeat: t.repeat, repeatInterval: t.repeatInterval,
-    repeatUntil: t.repeatUntil || null, repeatWeekdays: t.repeatWeekdays, repeatLastDay: t.repeatLastDay,
+    repeatUntil: t.repeatUntil || null, repeatWeekdays: t.repeatWeekdays, repeatLastDay: t.repeatLastDay, repeatNth: t.repeatNth,
     exceptions: Array.isArray(t.exceptions) ? t.exceptions : [] });
   function todoDates(t, from, to) { // [from, to) 안의 회차 날짜
     if (!isRepeatingTodo(t)) return [];
@@ -1727,7 +1727,8 @@
     return { ...r, kind: 'todo', date: r.allDay && r.end ? r.end : r.date, allDay: false, start: null, end: null };
   }
 
-  // "매일 반복", "2주마다 금요일 반복 · 1/1(금)까지", "매주 월·수·금 반복", "매달 말일 반복" 같은 반복 설명
+  // "매일 반복", "2주마다 금요일 반복 · 1/1(금)까지", "매주 월·수·금 반복", "매달 말일 반복", "매달 첫 번째 월요일 반복" 같은 반복 설명
+  const NTH_TEXT = { 1: '첫 번째', 2: '두 번째', 3: '세 번째', 4: '네 번째', '-1': '마지막' };
   const weekdayListText = (list) => (list.join() === '1,2,3,4,5' ? '평일' : list.join() === '0,6' ? '주말' : list.map((d) => DOW[d]).join('·'));
   function quickRepeatText(r, dateText) {
     if (!r.repeat || r.repeat === 'none') return '';
@@ -1736,7 +1737,8 @@
     const days = repeatWeekdays(r);
     const what = r.repeat === 'daily' ? (n > 1 ? `${n}일마다` : '매일')
       : r.repeat === 'weekly' ? `${n > 1 ? n + '주마다' : '매주'} ${days ? weekdayListText(days) : DOW[s.getDay()] + '요일'}`
-      : r.repeat === 'monthly' ? `${n > 1 ? n + '개월마다' : '매달'} ${r.repeatLastDay === true ? '말일' : s.getDate() + '일'}`
+      : r.repeat === 'monthly' ? `${n > 1 ? n + '개월마다' : '매달'} ${r.repeatLastDay === true ? '말일'
+        : repeatNth(r) ? `${NTH_TEXT[repeatNth(r)]} ${DOW[s.getDay()]}요일` : s.getDate() + '일'}`
       : `${n > 1 ? n + '년마다' : '매년'} ${s.getMonth() + 1}월 ${s.getDate()}일`;
     return `${what} 반복${r.repeatUntil ? ` · ${dateText(r.repeatUntil)}까지` : ''}`;
   }
@@ -1801,6 +1803,7 @@
     const extra = {
       ...(repeating && repeatWeekdays(r) ? { repeatWeekdays: repeatWeekdays(r) } : {}),
       ...(repeating && r.repeat === 'monthly' && r.repeatLastDay === true ? { repeatLastDay: true } : {}),
+      ...(repeating && repeatNth(r) ? { repeatNth: repeatNth(r) } : {}),
     };
     if (r.kind === 'event') {
       const cat = r.categoryId ? catById(r.categoryId) : null;
@@ -2113,6 +2116,37 @@
     return `${day} ${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}시${minute ? ` ${minute}분` : ''}`;
   }
 
+  // 매달 N번째 요일: 선택지에 시작 날짜의 요일을 붙이고("첫 번째 월요일"), 시작 날짜가 몇 번째인지 알려 줍니다.
+  // 말일과 같이 고를 수 없으니 말일을 켜면 요일 선택은 "안 함"으로 돌아갑니다.
+  function nthOfDate(key) {
+    const d = parseLocal(key);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    return { nth: Math.ceil(d.getDate() / 7), last: d.getDate() + 7 > last, dow: DOW[d.getDay()] };
+  }
+  function syncNthRow(prefix, rep, startKey) {
+    const row = $(`#${prefix}-nth-row`), sel = $(`#${prefix}-nth`), note = $(`#${prefix}-nth-note`);
+    const lastDay = $(`#${prefix}-lastday`).checked;
+    if (lastDay) sel.value = '';
+    row.hidden = rep !== 'monthly' || lastDay;
+    const info = startKey ? nthOfDate(startKey) : null;
+    for (const opt of sel.options) if (opt.value) opt.textContent = `${NTH_TEXT[opt.value]}${info ? ' ' + info.dow + '요일' : ''}`;
+    const v = Number(sel.value);
+    const fits = info && (v === info.nth || (v === -1 && info.last));
+    note.hidden = row.hidden || !v || !info;
+    note.textContent = note.hidden ? '' : fits ? `매달 ${NTH_TEXT[v]} ${info.dow}요일에 반복해요.`
+      : `시작 날짜는 ${info.last && info.nth >= 4 ? '마지막' : NTH_TEXT[info.nth]} ${info.dow}요일이에요. 저장하면 그 뒤 첫 ${NTH_TEXT[v]} ${info.dow}요일부터 시작해요.`;
+  }
+  // 시작 날짜 이후 첫 N번째 요일(요일은 시작 날짜의 요일)
+  function firstNthDay(key, nth) {
+    const d = parseLocal(key);
+    for (let k = 0; k < 3; k++) {
+      const m = new Date(d.getFullYear(), d.getMonth() + k, 1);
+      const day = new Date(m.getFullYear(), m.getMonth(), nthWeekdayOf(m.getFullYear(), m.getMonth(), d.getDay(), nth));
+      if (day >= d) return fmtDate(day);
+    }
+    return key;
+  }
+
   function syncEventForm() {
     const allDay = $('#ev-allday').checked;
     $('#ev-start-time').hidden = allDay;
@@ -2124,6 +2158,7 @@
     const startKey = $('#ev-start-date').value;
     $('#ev-weekdays-row').hidden = rep !== 'weekly';
     $('#ev-lastday-row').hidden = rep !== 'monthly';
+    syncNthRow('ev', rep, startKey);
     $('#ev-weekdays-note').hidden = rep !== 'weekly' || !startKey || weekdayPicks($('#ev-weekdays')).includes(parseLocal(startKey).getDay());
 
     // 반복 일정은 끝나는 날짜 대신 "반복 종료일"을 쓰므로 종료 날짜는 시작일과 같게 고정
@@ -2199,6 +2234,7 @@
     $('#ev-repeat').value = ev?.repeat || 'none';
     setWeekdayPicks($('#ev-weekdays'), repeatWeekdays(ev) || (sd ? [parseLocal(sd).getDay()] : []));
     $('#ev-lastday').checked = ev?.repeat === 'monthly' && ev.repeatLastDay === true;
+    $('#ev-nth').value = String(repeatNth(ev) || '');
     $('#ev-interval').value = ev?.repeatInterval || 1;
     $('#ev-until').value = ev?.repeatUntil || '';
     $('#ev-reminder').value = ev?.reminder == null ? '' : String(ev.reminder);
@@ -2239,6 +2275,9 @@
     // 매달 말일: 첫 회는 시작 날짜가 있는 달의 마지막 날(31일 반복으로 흉내 내지 않음)
     const lastDay = $('#ev-repeat').value === 'monthly' && $('#ev-lastday').checked;
     if (lastDay && sd) { const d = parseLocal(sd); sd = fmtDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
+    // 매달 N번째 요일: 시작 날짜가 그 회차가 아니면 그 뒤 첫 회차로 맞춥니다.
+    const nth = $('#ev-repeat').value === 'monthly' && !lastDay ? Number($('#ev-nth').value) || null : null;
+    if (nth && sd) sd = firstNthDay(sd, nth);
     // 반복 일정은 하루짜리 일정으로 저장 (끝나는 날짜는 "반복 종료일"이 정함)
     const point = !allDay && $('#ev-point').checked;
     const ed = point || $('#ev-repeat').value !== 'none' ? sd : ($('#ev-end-date').value || sd);
@@ -2306,6 +2345,8 @@
     else delete obj.repeatWeekdays;
     if (lastDay) obj.repeatLastDay = true;
     else delete obj.repeatLastDay;
+    if (nth) obj.repeatNth = nth;
+    else delete obj.repeatNth;
 
     if (!$('#ev-done-row').hidden && editing.occDate && $('#ev-done').checked !== isDoneOn(obj, editing.occDate)) {
       setOccDone(obj, editing.occDate, $('#ev-done').checked);
@@ -2366,6 +2407,7 @@
     $('#td-interval-unit').textContent = UNIT[rep] || '일';
     $('#td-weekdays-row').hidden = rep !== 'weekly';
     $('#td-lastday-row').hidden = rep !== 'monthly';
+    syncNthRow('td', rep, $('#td-due').value);
     $('#td-repeat-note').hidden = !repeating;
     $('#td-due-lbl').textContent = repeating ? '시작일' : '마감일';
     $('#td-due').setAttribute('aria-label', repeating ? '시작일' : '마감일');
@@ -2391,6 +2433,7 @@
     $('#td-until').value = repeating ? t.repeatUntil || '' : '';
     setWeekdayPicks($('#td-weekdays'), (repeating && repeatWeekdays(t)) || (t?.due ? [parseLocal(t.due).getDay()] : []));
     $('#td-lastday').checked = repeating && t.repeat === 'monthly' && t.repeatLastDay === true;
+    $('#td-nth').value = String((repeating && repeatNth(t)) || '');
     $('#td-done').checked = repeating ? !!tdOccDate && isTodoDoneOn(t, tdOccDate) : !!t?.done;
     syncTodoForm();
     $('#td-memo').value = t?.memo || '';
@@ -2429,6 +2472,8 @@
     }
     const lastDay = repeat === 'monthly' && $('#td-lastday').checked;
     if (lastDay) { const d = parseLocal(due); due = fmtDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
+    const nth = repeat === 'monthly' && !lastDay ? Number($('#td-nth').value) || null : null;
+    if (nth) due = firstNthDay(due, nth);
     const until = repeating ? $('#td-until').value || null : null;
     if (until && until < due) return showError('#td-error', '반복 종료일은 시작일보다 같거나 늦어야 해요.');
     const t = editingTodo || { id: uid(), createdAt: Date.now(), done: false, projectId: null };
@@ -2454,6 +2499,8 @@
       else delete t.repeatWeekdays;
       if (lastDay) t.repeatLastDay = true;
       else delete t.repeatLastDay;
+      if (nth) t.repeatNth = nth;
+      else delete t.repeatNth;
       if (!isObj(t.doneOn)) t.doneOn = {};
       // 반복 할 일 자체는 완료 상태로 두지 않습니다(완료는 날짜마다).
       if (t.done) setTodoDone(t, false);
@@ -2463,7 +2510,7 @@
         if (Array.isArray(t.exceptions)) t.exceptions = moved.exceptions;
       }
     } else {
-      for (const k of ['repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'repeatLastDay']) delete t[k];
+      for (const k of ['repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'repeatLastDay', 'repeatNth']) delete t[k];
       if (!!t.done !== $('#td-done').checked) setTodoDone(t, $('#td-done').checked);
     }
     if (!editingTodo) {
@@ -2951,6 +2998,8 @@
       syncEventForm();
     });
     $('#ev-weekdays').addEventListener('change', syncEventForm);
+    $('#ev-lastday').addEventListener('change', syncEventForm);
+    $('#ev-nth').addEventListener('change', syncEventForm);
     $('#eventForm').addEventListener('submit', (e) => { e.preventDefault(); saveEvent(); });
     $('#ev-cancel').addEventListener('click', () => evDlg.close());
     $('#ev-delete-one').addEventListener('click', () => deleteEvent(true));
@@ -2970,7 +3019,10 @@
       const picks = weekdayPicks($('#td-weekdays'));
       const key = $('#td-due').value;
       if (key && picks.length <= 1) setWeekdayPicks($('#td-weekdays'), [parseLocal(key).getDay()]);
+      syncTodoForm();
     });
+    $('#td-lastday').addEventListener('change', syncTodoForm);
+    $('#td-nth').addEventListener('change', syncTodoForm);
     $('#td-cancel').addEventListener('click', () => tdDlg.close());
     $('#td-delete').addEventListener('click', () => {
       const latest = freshDraftItem('todos', editingTodo, todoDraftBase, '#td-error');

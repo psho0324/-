@@ -12,6 +12,7 @@
 //   repeatUntil: "2026-12-31" | null,  // 이 날짜까지(포함)
 //   repeatWeekdays: [1, 3, 5],         // (0.1.7) weekly일 때 반복할 요일들. 없으면 시작 요일만
 //   repeatLastDay: true,               // (0.1.7) monthly일 때 매달 마지막 날
+//   repeatNth: 1 | 2 | 3 | 4 | -1,     // monthly일 때 그 달의 N번째(-1은 마지막) 시작 요일. 예: 매달 첫째 주 월요일
 //   exceptions: ["2026-11-01"],        // 건너뛸 회차(회차 시작 날짜)
 //   reminder: null | 0 | 5 | 10 ...    // 시작 N분 전 알림
 // }
@@ -46,6 +47,9 @@
         const last = new Date(ty, tm + 1, 0).getDate();
         // 매달 말일(repeatLastDay: true): 시작일과 상관없이 그 달 마지막 날
         if (ev.repeatLastDay === true) return new Date(ty, tm, last, h, mi);
+        // N번째 요일(repeatNth): 그 달의 N번째(-1은 마지막) 시작 요일
+        const nth = repeatNth(ev);
+        if (nth) return new Date(ty, tm, nthWeekdayOf(ty, tm, base.getDay(), nth), h, mi);
         return new Date(ty, tm, Math.min(d, last), h, mi); // 31일 → 말일로 보정
       }
       case 'yearly': {
@@ -65,6 +69,22 @@
     if (!ev || ev.repeat !== 'weekly' || !Array.isArray(ev.repeatWeekdays)) return null;
     const list = [...new Set(ev.repeatWeekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
     return list.length ? list : null;
+  }
+
+  // N번째 요일 반복: repeat는 'monthly' 그대로, repeatNth에 1~4 또는 -1(마지막)을 적습니다. 요일은 시작 날짜의 요일입니다.
+  // 다섯째 주는 없는 달이 있어 받지 않습니다. 말일 표시(repeatLastDay)가 같이 있으면 말일이 먼저입니다.
+  // 읽을 수 없는 값이면 null(예전처럼 시작 날짜의 날로 매달 반복). 0.1.8 이하에서도 그렇게 보입니다.
+  function repeatNth(ev) {
+    if (!ev || ev.repeat !== 'monthly' || ev.repeatLastDay === true) return null;
+    return [1, 2, 3, 4, -1].includes(ev.repeatNth) ? ev.repeatNth : null;
+  }
+  // y년 m(0~11)월의 nth번째(-1은 마지막) dow요일의 날짜(1~31)
+  function nthWeekdayOf(y, m, dow, nth) {
+    if (nth < 0) {
+      const last = new Date(y, m + 1, 0);
+      return last.getDate() - ((last.getDay() - dow + 7) % 7);
+    }
+    return 1 + ((dow - new Date(y, m, 1).getDay() + 7) % 7) + (nth - 1) * 7;
   }
 
   // 한 회차가 가질 수 있는 최대 간격(ms) — 시작 인덱스를 안전하게 건너뛰기 위함
@@ -144,6 +164,7 @@
       const s = nthStart(ev, base, k);
       if (s >= to) break;
       if (until && s >= until) break;
+      if (s < base) continue; // N번째 요일: 시작 날짜가 그 달 회차보다 늦으면 다음 달부터
       push(s);
     }
     return out;
@@ -185,9 +206,10 @@
     const doneOn = after.doneOn && typeof after.doneOn === 'object' ? after.doneOn : {};
     const same = { exceptions: [...exceptions], doneOn: { ...doneOn } };
     const daysBefore = repeatWeekdays(before), daysAfter = repeatWeekdays(after);
-    // 요일 목록이나 말일 표시를 바꾸면 반복 종류를 바꾼 것처럼 회차를 맞출 수 없어 그대로 둡니다.
+    // 요일 목록·말일 표시·N번째 요일을 바꾸면 반복 종류를 바꾼 것처럼 회차를 맞출 수 없어 그대로 둡니다.
     if (!UNIT_DAYS[before.repeat] || before.repeat !== after.repeat || intervalOf(before) !== intervalOf(after) ||
         String(daysBefore) !== String(daysAfter) || (before.repeatLastDay === true) !== (after.repeatLastDay === true) ||
+        repeatNth(before) !== repeatNth(after) ||
         before.start.slice(0, 10) === after.start.slice(0, 10)) return same;
     const base = parseLocal(after.start);
     const move = daysBefore ? (key) => moveOnWeekdays(before, after, daysBefore, key) : (key) => {
@@ -199,5 +221,5 @@
     return moved;
   }
 
-  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange, repeatWeekdays, moveOccurrenceKeys };
+  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange, repeatWeekdays, repeatNth, nthWeekdayOf, moveOccurrenceKeys };
 });

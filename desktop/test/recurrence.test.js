@@ -239,4 +239,52 @@ const days = (occs) => occs.map((o) => fmtDate(o.start));
   assert.deepStrictEqual(moveOccurrenceKeys(lastDay, { ...lastDay, start:'2026-12-31', end:'2026-12-31' }).exceptions, ['2027-02-28']);
 }
 
+// 15) N번째 요일(매달 첫째 주 월요일, 마지막 금요일): repeat는 'monthly' 그대로 두고 repeatNth(1~4, -1 = 마지막) 칸을 더합니다.
+//     요일은 시작 날짜의 요일이고, "첫째 주 월요일"은 그 달의 첫 번째 월요일입니다.
+{
+  const { moveOccurrenceKeys, repeatNth } = require('../renderer/recurrence.js');
+  const first = { id:'n1', start:'2026-12-07T10:00', end:'2026-12-07T11:00', repeat:'monthly', repeatInterval:1, repeatNth:1 };
+  assert.deepStrictEqual(days(occurrencesInRange(first, new Date(2026,11,1), new Date(2027,4,1))),
+    ['2026-12-07','2027-01-04','2027-02-01','2027-03-01','2027-04-05']);
+  const occ = occurrencesInRange(first, new Date(2027,0,1), new Date(2027,1,1))[0];
+  assert.deepStrictEqual([occ.start.getHours(), occ.end - occ.start, occ.key], [10, 3600000, 'n1|2027-01-04']);
+  // 마지막 금요일
+  const last = { id:'n-1', start:'2026-12-25', end:'2026-12-25', allDay:true, repeat:'monthly', repeatNth:-1 };
+  assert.deepStrictEqual(days(occurrencesInRange(last, new Date(2026,11,1), new Date(2027,4,1))),
+    ['2026-12-25','2027-01-29','2027-02-26','2027-03-26','2027-04-30']);
+  // 넷째 목요일(2월에도 있음), 셋째 수요일
+  assert.deepStrictEqual(days(occurrencesInRange({ ...first, start:'2026-12-24T19:00', end:'2026-12-24T20:00', repeatNth:4 },
+    new Date(2027,0,1), new Date(2027,2,1))), ['2027-01-28','2027-02-25']);
+  assert.deepStrictEqual(days(occurrencesInRange({ ...first, start:'2026-12-16T19:00', end:'2026-12-16T20:00', repeatNth:3 },
+    new Date(2026,11,1), new Date(2027,2,1))), ['2026-12-16','2027-01-20','2027-02-17']);
+  // 격월(2개월마다)
+  assert.deepStrictEqual(days(occurrencesInRange({ ...first, repeatInterval:2 }, new Date(2026,11,1), new Date(2027,5,1))),
+    ['2026-12-07','2027-02-01','2027-04-05']);
+  // 시작 날짜가 그 회차가 아니면 시작일 전 회차는 없음: 12/10(목) 첫째 목요일 → 12/3은 지나서 1/7부터
+  assert.deepStrictEqual(days(occurrencesInRange({ ...first, start:'2026-12-10T10:00', end:'2026-12-10T11:00' },
+    new Date(2026,11,1), new Date(2027,2,1))), ['2027-01-07','2027-02-04']);
+  // 종료일·지운 회차
+  assert.deepStrictEqual(days(occurrencesInRange({ ...first, repeatUntil:'2027-03-01', exceptions:['2027-02-01'] },
+    new Date(2026,11,1), new Date(2027,11,1))), ['2026-12-07','2027-01-04','2027-03-01']);
+  // 먼 미래도 바로 계산
+  assert.deepStrictEqual(days(occurrencesInRange(first, new Date(2035,3,1), new Date(2035,4,1))), ['2035-04-02']);
+  // 읽을 수 없는 값이면 예전처럼 시작 날짜(7일)로 매달
+  for (const bad of [undefined, 0, 5, '1', 'first', null, 1.5]) {
+    assert.strictEqual(repeatNth({ ...first, repeatNth: bad }), null);
+    assert.deepStrictEqual(days(occurrencesInRange({ ...first, repeatNth: bad }, new Date(2027,0,1), new Date(2027,2,1))), ['2027-01-07','2027-02-07']);
+  }
+  // 매달이 아닌 반복에서는 쓰지 않고, 말일 표시가 같이 있으면 말일이 먼저(0.1.7 PC와 같은 날)
+  assert.strictEqual(repeatNth({ ...first, repeat:'weekly' }), null);
+  assert.deepStrictEqual(days(occurrencesInRange({ ...first, repeat:'weekly' }, new Date(2026,11,7), new Date(2026,11,22))), ['2026-12-07','2026-12-14','2026-12-21']);
+  assert.deepStrictEqual(days(occurrencesInRange({ ...first, repeatLastDay:true }, new Date(2026,11,1), new Date(2027,1,1))), ['2026-12-31','2027-01-31']);
+  assert.deepStrictEqual([repeatNth(first), repeatNth(last)], [1, -1]);
+  // 시작일을 옮기면 같은 번째 회차로, N번째를 바꾸거나 켜고 끄면 그대로
+  const withKeys = { ...first, exceptions:['2027-01-04'], doneOn:{ '2027-02-01': 1 } };
+  assert.deepStrictEqual(moveOccurrenceKeys(withKeys, { ...withKeys, start:'2027-01-04T10:00', end:'2027-01-04T11:00' }),
+    { exceptions:['2027-02-01'], doneOn:{ '2027-03-01': 1 } });
+  const kept = { exceptions:['2027-01-04'], doneOn:{ '2027-02-01': 1 } };
+  assert.deepStrictEqual(moveOccurrenceKeys(withKeys, { ...withKeys, start:'2027-01-04T10:00', end:'2027-01-04T11:00', repeatNth:-1 }), kept);
+  assert.deepStrictEqual(moveOccurrenceKeys(withKeys, { ...withKeys, start:'2027-01-04T10:00', end:'2027-01-04T11:00', repeatNth:undefined }), kept);
+}
+
 console.log('recurrence tests passed');

@@ -5,6 +5,7 @@
 //   repeat: 'none'|'daily'|'weekly'|'monthly'|'yearly' ("매일 7시", "매주 월요일", "오늘부터 1월 1일까지 매일")
 //           repeatWeekdays: [1, 3, 5] (weekly에서 여러 요일: "매주 월수금", "평일마다", "주말마다", 주 없이 쓴 "월~금")
 //           repeatLastDay: true (monthly에서 매달 마지막 날: "매달 말일")
+//           repeatNth: 1~4 | -1 (monthly에서 그 달의 N번째·마지막 요일: "매달 첫째 주 월요일", "격월 마지막 금요일")
 //           시각이 있는 반복은 일정, 시각 없는 반복은 반복 할 일(date = 첫 회차)입니다. "일정:"을 붙이면 종일 반복 일정.
 //   todo : date(마감일, 없으면 null. 반복 할 일이면 첫 회차)
 //   warning: 날짜처럼 보이지만 읽지 못해 제목에 남은 말(막지는 않고 미리보기에서 알림)
@@ -278,6 +279,7 @@
       [new RegExp(`(^|\\s)(?:말일|마지막\\s*날)\\s*마다(?=\\s|$|에)`), () => ({ unit: '달', n: 1, lastDay: true })],
       [new RegExp(`(^|\\s)(\\d+)\\s*(일|주|개월|달|년|해)\\s*마다(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: x[3], n: +x[2], dow: x[4] })],
       [new RegExp(`(^|\\s)격\\s*주(?:로)?(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '주', n: 2, dow: x[2] })],
+      [new RegExp(`(^|\\s)격\\s*월(?:로)?(?:\\s*마다)?${R_END}`), () => ({ unit: '달', n: 2 })],
       [new RegExp(`(^|\\s)매\\s*주(?:\\s*${W})?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '주', n: 1, dow: x[2] })],
       [new RegExp(`(^|\\s)${W}\\s*마다${R_END}`), (x) => ({ unit: '주', n: 1, dow: x[2] })],
       [new RegExp(`(^|\\s)매\\s*(?:달|월)(?:\\s*(\\d{1,2})\\s*일)?(?:\\s*마다)?${R_END}`), (x) => ({ unit: '달', n: 1, day: x[2] })],
@@ -315,9 +317,21 @@
       if (r.lastDay) lastDay = true;
     }
     if (lunarHoliday && out.repeat !== 'none') invalid('설날·추석 같은 음력 명절은 해마다 날짜가 바뀌어 반복으로 만들 수 없어요. 해마다 따로 추가해 주세요.');
-    // "첫째 주 월요일"처럼 N번째 요일로 반복하는 방식은 저장할 수 없어 막습니다(한 번만 있는 날짜는 아래에서 읽음).
-    if (out.repeat !== 'none' && new RegExp(`(?<![가-힣\\d])${NTH_DOW}`).test(rest)) {
-      invalid('“첫째 주 월요일”처럼 N번째 요일로 반복하는 일정은 아직 만들 수 없어요. “매달 7일 …”처럼 날짜로 반복하거나 한 번씩 따로 추가해 주세요.');
+    // N번째 요일 반복: "매달 첫째 주 월요일", "매월 마지막 주 금요일", "격월 첫째 월요일"(repeatNth, 요일은 첫 회차의 요일).
+    // 매달·N개월마다만 됩니다. 다섯째 주는 없는 달이 있어 막고, 한 번만 있는 N번째 요일은 아래 날짜 읽기에서 읽습니다.
+    let repeatNth = null, nthDowNumber = null;
+    const nthRepeat = out.repeat !== 'none' ? rest.match(new RegExp(`(?<![가-힣\\d])${NTH_DOW}(?:\\s*마다)?(?=\\s|$|에)`)) : null;
+    if (nthRepeat) {
+      const nth = nthNumber(nthRepeat[1]);
+      if (out.repeat !== 'monthly' || repeatDay != null || lastDay) {
+        invalid('“첫째 주 월요일”처럼 N번째 요일로 반복하는 일정은 매달이나 N개월마다만 만들 수 있어요. “매달 첫째 주 월요일 …”처럼 입력해 주세요.');
+      } else if (nth === 5) {
+        invalid('다섯째 주는 없는 달이 있어 반복으로 만들 수 없어요. 그 달의 마지막 요일이면 “매달 마지막 주 금요일 …”처럼 입력해 주세요.');
+      } else {
+        repeatNth = nth;
+        nthDowNumber = DOW.indexOf(nthRepeat[2]);
+        rest = rest.slice(0, nthRepeat.index) + ' ' + rest.slice(nthRepeat.index + nthRepeat[0].length);
+      }
     }
     // "3개월마다 말일"처럼 달 반복 뒤에 따로 쓴 말일도 매달 말일입니다("월말"은 21일~말일 기간이라 아래에서 막음).
     if (out.repeat === 'monthly' && repeatDay == null) {
@@ -592,6 +606,15 @@
       if (repeatDay != null) base = nextDay(repeatDay, base);
       if (repeatDays) { let i = 0; while (i < 7 && !repeatDays.includes(addDays(base, i).getDay())) i++; base = addDays(base, i); }
       if (lastDay) base = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+      if (repeatNth != null) { // 시작일 이후 첫 N번째 요일(이번 달 것이 지났으면 다음 달)
+        const floor = base;
+        base = null;
+        for (let k = 0; k < 3 && !base; k++) {
+          const month = new Date(floor.getFullYear(), floor.getMonth() + k, 1);
+          const d = nthDow(month.getFullYear(), month.getMonth(), nthDowNumber, repeatNth);
+          if (d && d >= floor) base = d;
+        }
+      }
       if (!base) invalid();
       else {
         date = base;
@@ -626,6 +649,7 @@
     else if (fromOnly) out.warning = '“부터”만 있고 끝 날짜가 없어요. 기간이면 “…까지”도 넣어 주세요.';
     if (repeatDays) out.repeatWeekdays = repeatDays;
     if (lastDay) out.repeatLastDay = true;
+    if (repeatNth != null) out.repeatNth = repeatNth;
     // 시각 없는 반복은 반복 할 일, 시각이 있거나 종일인 반복은 일정입니다(12/4 결정).
     // 월초·월중·월말 기간 하나만 있으면 지정이 없을 때 마지막 날 마감 할 일입니다(종일·시각이 있으면 일정).
     const periodSpan = !!(periodDays && date && rangeEnd && +date === +periodDays[0] && +rangeEnd === +periodDays[1]);
@@ -674,7 +698,7 @@
       const first = event ? out.start : out.date;
       const series = { id: 'quick', start: first, end: event ? out.end : out.date, allDay: !event || out.allDay, timeType: out.timeType,
         repeat: out.repeat, repeatInterval: out.repeatInterval, repeatUntil: out.repeatUntil,
-        repeatWeekdays: out.repeatWeekdays, repeatLastDay: out.repeatLastDay };
+        repeatWeekdays: out.repeatWeekdays, repeatLastDay: out.repeatLastDay, repeatNth: out.repeatNth };
       const u = Recurrence.parseLocal(out.repeatUntil);
       const count = Recurrence.occurrencesInRange(series, Recurrence.parseLocal(first.slice(0, 10)),
         new Date(u.getFullYear(), u.getMonth(), u.getDate() + 1)).length;
