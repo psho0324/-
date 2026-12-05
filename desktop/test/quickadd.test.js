@@ -640,6 +640,8 @@ t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', wa
   const rows = [...guide.matchAll(/<dt>([^<]+)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map((x) => [x[1], x[2]]);
   assert.deepStrictEqual(rows.map((r) => r[0]), ['날짜', '시간', '길이', '반복', '요일 범위', '기간', '그 밖'], '설명서 항목');
   for (const [name, body] of rows) assert.ok((body.match(/“/g) || []).length <= 5, `설명서 “${name}” 줄이 길어요: ${body}`);
+  // 예시가 전부가 아니라는 것을 알 수 있게 줄마다 끝에 "등"을 붙임
+  for (const [name, body] of rows) assert.ok(/\s등$/.test(body.trim()), `설명서 “${name}” 줄 끝에 “등”이 없음: ${body}`);
   const text = guide.replace(/<[^>]+>/g, ' ');
   const examples = [...text.matchAll(/“([^”]+)”/g)].map((x) => x[1]);
   for (const e of ['매일 7시 기상', '매주 월요일', '매주 월수금', '평일마다', '월~금 9시 출근', '오늘부터 1월 1일까지', '다음 주 월~금 출장'])

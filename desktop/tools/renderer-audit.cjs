@@ -265,6 +265,8 @@ async function scenario(name, fixture, run, native = false) {
       assert(help.replace(/\s+/g, ' ').includes(e), `Quick add guide lacks ${e}: ${help}`);
     const rowLefts = await page.locator('#quickGuide dt').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().left)));
     assert.equal(new Set(rowLefts).size, 1, 'Guide labels must line up in one column');
+    const rowEnds = await page.locator('#quickGuide dd').evaluateAll(els => els.map(e => e.textContent.trim()));
+    assert(rowEnds.every(t => t.endsWith(' 등')), 'Every guide row must end with 등: ' + rowEnds.join(' | '));
     await page.locator('#quickCancel').click();
     await page.locator('#quickOpen').click();
     assert(await page.locator('#quickGuide dl').isHidden(), 'The guide must be folded again when the dialog reopens');
