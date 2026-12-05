@@ -713,6 +713,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 .qk { padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--accent-text); background: var(--accent); }
 .qk.todo { background: #f59e0b; color: #1f2328; }
 .qk-notice { flex-basis: 100%; font-size: 12px; color: var(--accent); }
+/* 요일 범위의 매주 / 이번 한 번 선택: 미리보기 줄 안에 작게 */
+.qk-range button { padding: 2px 10px; font: inherit; font-size: 12px; color: inherit; }
+.qk-range button.active { color: var(--accent-text); }
 /* 빠른 추가 설명서: 평소에는 접혀 있고, 펼치면 항목 이름과 예시를 두 칸으로 나란히 보여 줍니다. */
 .quick-guide { font-size: 12px; color: var(--muted); }
 .quick-guide summary { cursor: pointer; width: max-content; }

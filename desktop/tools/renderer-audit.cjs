@@ -365,6 +365,65 @@ async function scenario(name, fixture, run, native = false) {
     assert.deepEqual([once.repeat, once.repeatUntil], ['weekly', '2026-11-10']);
     assert(!('notice' in once) && !('warning' in once), 'Preview warning must not be saved: ' + JSON.stringify(once));
   });
+  await scenario('Quick add offers 매주 / 이번 한 번 for a bare day range and saves the chosen one', blank(), async page => {
+    await page.clock.setFixedTime(new Date('2026-12-05T21:00:00+09:00')); // 토요일 저녁
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    const pressed = async () => page.locator('#quickPreview [data-qrange][aria-pressed="true"]').textContent();
+    const waitSaved = (t) => page.waitForFunction((x) => { const d = JSON.parse(localStorage.getItem('planner-data') || '{}');
+      return [...(d.todos || []), ...(d.events || [])].some((i) => i.title === x); }, t);
+    // 0.1.9: 토·일이 든 범위는 기본이 다가오는 한 번. 미리보기에서 바로 "매주"로 바꿀 수 있어요(다시 입력하지 않음).
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('토~일 Synthetic camp');
+    assert.deepEqual(await page.locator('#quickPreview [data-qrange]').allTextContents(), ['매주', '이번 한 번']);
+    assert.equal(await pressed(), '이번 한 번');
+    let preview = await page.locator('#quickPreview').textContent();
+    assert(preview.startsWith('일정') && preview.includes('12/5(토) 오늘–12/6(일) 내일 종일'), 'Once preview: ' + preview);
+    assert.equal(await page.locator('#quickPreview .qk-notice').textContent(), '“토~일”은 다가오는 한 번으로 만들어요. 매주 반복이면 “매주 토~일 …”처럼 써 주세요.');
+    await page.locator('#quickPreview [data-qrange="weekly"]').click();
+    assert.equal(await pressed(), '매주');
+    preview = await page.locator('#quickPreview').textContent();
+    assert(preview.startsWith('할 일') && preview.includes('매주 주말 반복'), 'Weekly preview after the choice: ' + preview);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'quickInput', 'Typing continues in the input after the choice');
+    // 같은 범위면 내용을 더 써도 고른 값이 남아요.
+    await page.locator('#quickInput').fill('토~일 Synthetic camp club');
+    assert.equal(await pressed(), '매주');
+    await page.locator('#quickOk').click();
+    await waitSaved('Synthetic camp club');
+    const club = (await saved()).todos.find(t => t.title === 'Synthetic camp club');
+    assert.deepEqual([club.due, club.repeat, club.repeatWeekdays], ['2026-12-05', 'weekly', [0, 6]]);
+    assert(!('dayRange' in club) && !('notice' in club), 'The preview choice must not be saved: ' + JSON.stringify(club));
+    // 창을 다시 열면 기본값으로 돌아가요.
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('토~일 Synthetic hike');
+    assert.equal(await pressed(), '이번 한 번');
+    await page.locator('#quickOk').click();
+    await waitSaved('Synthetic hike');
+    const hike = (await saved()).events.find(e => e.title === 'Synthetic hike');
+    assert.deepEqual([hike.allDay, hike.start, hike.end, hike.repeat], [true, '2026-12-05', '2026-12-06', 'none']);
+    assert(!('dayRange' in hike) && !('notice' in hike), 'The preview choice must not be saved: ' + JSON.stringify(hike));
+    // 평일 범위는 기본이 매주. "이번 한 번"을 고르면 다가오는 월~금 기간 안에 매일 그 시각이에요.
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('월~금 9시 Synthetic sprint');
+    assert.equal(await pressed(), '매주');
+    await page.locator('#quickPreview [data-qrange="once"]').click();
+    preview = await page.locator('#quickPreview').textContent();
+    assert(preview.includes('매일 반복 · 12/11(금)까지'), 'Once choice for 월~금: ' + preview);
+    await page.keyboard.press('Enter');
+    await waitSaved('Synthetic sprint');
+    const sprint = (await saved()).events.find(e => e.title === 'Synthetic sprint');
+    assert.deepEqual([sprint.start, sprint.repeat, sprint.repeatUntil, sprint.repeatWeekdays], ['2026-12-07T09:00', 'daily', '2026-12-11', undefined]);
+    // 범위가 바뀌면 고른 값은 그 범위에만 남지 않고 새 범위의 기본값이 돼요. "매주"를 직접 쓰면 버튼이 없어요.
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('토~일 Synthetic trip');
+    await page.locator('#quickPreview [data-qrange="weekly"]').click();
+    await page.locator('#quickInput').fill('금~일 Synthetic trip');
+    assert.equal(await pressed(), '이번 한 번');
+    await page.locator('#quickInput').fill('매주 토~일 Synthetic trip');
+    assert.equal(await page.locator('#quickPreview [data-qrange]').count(), 0, 'No choice when 매주 is written');
+    await page.locator('#quickInput').fill('다음 주 토~일 Synthetic trip');
+    assert.equal(await page.locator('#quickPreview [data-qrange]').count(), 0, 'No choice when the week is written');
+    await page.locator('#quickCancel').click();
+  });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
     goalRecords:[], goalDays:[],

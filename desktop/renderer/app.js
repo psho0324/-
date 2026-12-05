@@ -31,6 +31,7 @@
     undoSnap: null, // 삭제 직전 데이터(실행 취소용)
     undoImport: null, // 가져오기 직전 데이터(되돌리기용)
     quickKind: 'auto', // 빠른 추가 종류 선택: 'auto' | 'event' | 'todo'
+    quickRange: null, // 주 없이 쓴 요일 범위를 미리보기에서 고른 값 { text: '토~일', mode: 'weekly' | 'once' }. 창을 열 때마다 비움
     statRange: 'week', // 통계 기간: 'week' | 'month' | 'd30'
     todoFilter: 'all',
     projFilter: 'active',
@@ -1709,7 +1710,10 @@
 
   // ---------- 빠른 추가 ----------
   const quickDlg = $('#quickDialog');
-  const quickParsed = () => window.QuickAdd.parse($('#quickInput').value, new Date(), data.categories, { weekStart: weekStart() });
+  // 미리보기와 저장이 같은 값을 쓰도록, 요일 범위에서 고른 값(매주 / 이번 한 번)도 여기서 함께 넘깁니다.
+  // 고른 값은 범위 글자가 같을 때만 따르므로, 다른 범위로 고쳐 쓰면 그 범위의 기본값이 됩니다.
+  const quickParsed = () => window.QuickAdd.parse($('#quickInput').value, new Date(), data.categories,
+    { weekStart: weekStart(), ...(state.quickRange ? { dayRange: state.quickRange } : {}) });
 
   // 종류 선택(자동/일정/할 일)을 반영한 최종 결과. 일정↔할 일 전환 시 날짜·시간을 맞춰 줍니다.
   function quickResult() {
@@ -1773,10 +1777,17 @@
     document.querySelectorAll('[data-qkind]').forEach((b) => b.classList.toggle('active', b.dataset.qkind === state.quickKind));
     $('#quickOk').disabled = r.empty || !!r.invalid;
     box.replaceChildren();
-    if (r.invalid) { box.append(h('span', { class: 'error', text: r.error || '날짜와 시간을 확인해 주세요.' })); return; }
+    // 주 없이 쓴 요일 범위(토~일, 월~금)는 매주 반복인지 한 번인지 다시 입력하지 않고 여기서 바로 바꿉니다(0.1.9).
+    const range = r.dayRange && !r.empty ? h('span', { class: 'seg qk-range', role: 'group', 'aria-label': `“${r.dayRange.text}” 반복 방식` },
+      [['weekly', '매주'], ['once', '이번 한 번']].map(([mode, label]) => h('button', {
+        type: 'button', 'data-qrange': mode, class: r.dayRange.mode === mode ? 'active' : null,
+        'aria-pressed': r.dayRange.mode === mode ? 'true' : 'false', text: label,
+        onclick: () => { state.quickRange = { text: r.dayRange.text, mode }; renderQuickPreview(); $('#quickInput').focus(); },
+      }))) : null;
+    if (r.invalid) { box.append(h('span', { class: 'error', text: r.error || '날짜와 시간을 확인해 주세요.' }), range || ''); return; }
     if (r.empty) { box.append(h('span', { class: 'muted', text: '내용을 입력하면 어떻게 만들어질지 여기에 보여 드려요.' })); return; }
     const d = describeQuick(r);
-    box.append(h('span', { class: 'qk ' + r.kind, text: d.kindLabel }), h('b', { text: r.title }), h('span', { class: 'muted', text: d.text }));
+    box.append(h('span', { class: 'qk ' + r.kind, text: d.kindLabel }), h('b', { text: r.title }), h('span', { class: 'muted', text: d.text }), range || '');
     if (r.notice) box.append(h('span', { class: 'qk-notice', text: r.notice })); // 읽은 대로 만들지만 헷갈릴 수 있는 것 안내
     if (r.warning) box.append(h('span', { class: 'qk-warning', text: r.warning }));
   }
@@ -1784,6 +1795,7 @@
   function openQuickDialog() {
     if (quickDlg.open) return;
     state.quickKind = 'auto';
+    state.quickRange = null;
     $('#quickInput').value = '';
     $('#quickGuide').open = false; // 설명서는 읽고 싶을 때만 펼치고, 창을 열 때마다 접어 둡니다
     renderQuickPreview();
