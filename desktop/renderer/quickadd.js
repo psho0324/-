@@ -510,7 +510,10 @@
         } };
       }
       if ((g = grab(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) { const mo = +g[1], d = +g[2]; return { mark: g.mark, type: 'md', at: (floor) => nextMD(mo, d, floor) }; }
-      if ((g = grab(new RegExp(`(^|\\s)(오늘|내일|모레|글피|어제|그저께)${SUF}`)))) return fixed(g, addDays(today, { 오늘: 0, 내일: 1, 모레: 2, 글피: 3, 어제: -1, 그저께: -2 }[g[2]]));
+      if ((g = grab(new RegExp(`(^|\\s)(오늘|내일|모레|글피|어제|그저께)${SUF}`)))) {
+        // "오늘"을 직접 썼는지 기억합니다: 이미 지난 시각이면 내일로 옮기지 않고 경고만 합니다(0.1.9).
+        return { ...fixed(g, addDays(today, { 오늘: 0, 내일: 1, 모레: 2, 글피: 3, 어제: -1, 그저께: -2 }[g[2]])), today: g[2] === '오늘' };
+      }
       if ((g = grab(/(\d+)\s*일\s*(뒤|후)/))) return fixed(g, addDays(today, +g[1]));
       if ((g = grab(/(\d+)\s*주\s*(뒤|후)/))) return fixed(g, addDays(today, +g[1] * 7));
       if ((g = grab(new RegExp(`(^|\\s)(이틀|사흘|나흘)\\s*(뒤|후)${SUF}`)))) return fixed(g, addDays(today, { 이틀: 2, 사흘: 3, 나흘: 4 }[g[2]]));
@@ -660,6 +663,16 @@
       if (times.length && times[0].mer === '밤' && startMin >= 1440 && now.getHours() < 5 && (!date || +date === +today)) {
         const tonight = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, startMin - 1440);
         if (tonight.getTime() >= now.getTime() - 60 * 1000) d = addDays(d, -1);
+      }
+      // 이미 지난 시각(0.1.9): 날짜 없이 쓴 시각이 이번 분보다 이르면 내일로 잡고 미리보기에서 알립니다.
+      // "오늘"을 직접 쓰면 그대로 두고 경고만 합니다. 반복의 첫 회차와 기간 안의 시각, 다른 날짜를 쓴 경우는 그대로입니다.
+      if (hasTime && !out.allDay && out.repeat === 'none' && !rangeEnd) {
+        const at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, startMin);
+        const thisMinute = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes());
+        if (at < thisMinute) {
+          if (!date) { d = addDays(d, 1); out.notice = '이미 지난 시각이라 내일로 잡았어요.'; }
+          else if (first && first.today && +date === +today) out.warning = (out.warning ? out.warning + ' ' : '') + '이미 지난 시각이에요.';
+        }
       }
       out.date = key(d);
       if (out.allDay || !hasTime) {

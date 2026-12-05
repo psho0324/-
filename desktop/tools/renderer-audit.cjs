@@ -424,6 +424,25 @@ async function scenario(name, fixture, run, native = false) {
     assert.equal(await page.locator('#quickPreview [data-qrange]').count(), 0, 'No choice when the week is written');
     await page.locator('#quickCancel').click();
   });
+  await scenario('Quick add moves an already-passed time without a date to tomorrow and warns for 오늘', blank(), async page => {
+    await page.clock.setFixedTime(new Date('2026-12-05T21:00:00+09:00')); // 토요일 저녁
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('3시 Synthetic call');
+    let preview = await page.locator('#quickPreview').textContent();
+    assert(preview.includes('12/6(일) 내일 15:00'), 'Passed time preview: ' + preview);
+    assert.equal(await page.locator('#quickPreview .qk-notice').textContent(), '이미 지난 시각이라 내일로 잡았어요.');
+    await page.locator('#quickInput').fill('오늘 3시 Synthetic call');
+    preview = await page.locator('#quickPreview').textContent();
+    assert(preview.includes('12/5(토) 오늘 15:00'), '오늘 keeps the date: ' + preview);
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '이미 지난 시각이에요.');
+    assert(!(await page.locator('#quickOk').isDisabled()), 'A passed time with 오늘 warns but is not blocked');
+    await page.locator('#quickInput').fill('3시 Synthetic call');
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('planner-data') || '{}').events || []).length === 1);
+    const ev = (await page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')))).events[0];
+    assert.deepEqual([ev.title, ev.start, ev.end], ['Synthetic call', '2026-12-06T15:00', '2026-12-06T15:00']);
+    assert(!('notice' in ev) && !('warning' in ev), 'Preview notice must not be saved: ' + JSON.stringify(ev));
+  });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
     goalRecords:[], goalDays:[],

@@ -332,6 +332,8 @@ function habitFixture() {
     'Quick add preserves durations and point events through editing and reload',
     blank(),
     async (page) => {
+      // 0.1.9: 날짜 없이 쓴 시각이 이미 지났으면 내일입니다. 기준 12:00에 쓴 "9시"는 내일 9시예요.
+      const tomorrow = '2026-11-13';
       for (const text of [
         '9시 합성 수업 2시간 짜리',
         '9시 합성 시작',
@@ -344,8 +346,8 @@ function habitFixture() {
       }
       await savedLength(page, 'events', 3);
       let events = (await stored(page)).events;
-      assert.equal(events[0].start, today + 'T09:00');
-      assert.equal(events[0].end, today + 'T11:00');
+      assert.equal(events[0].start, tomorrow + 'T09:00');
+      assert.equal(events[0].end, tomorrow + 'T11:00');
       assert.equal(events[0].title, '합성 수업');
       assert.equal(events[1].timeType, 'point');
       assert.equal(events[1].start, events[1].end);
@@ -365,7 +367,7 @@ function habitFixture() {
       events = (await stored(page)).events;
       assert.equal(events[1].timeType, 'point');
       assert.equal(events[1].start, events[1].end);
-      assert.equal(events[0].end, today + 'T11:00');
+      assert.equal(events[0].end, tomorrow + 'T11:00');
       await page.locator('#quickOpen').click();
       await page.locator('#quickInput').fill('9시~10시 모순 수업 2시간');
       assert(await page.locator('#quickOk').isDisabled());
