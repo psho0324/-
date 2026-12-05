@@ -255,9 +255,19 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#quickInput').fill('월수금 Synthetic gym');
     assert(!(await page.locator('#quickOk').isDisabled()), '월수금 must warn, not block');
     assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '“월수금”은 날짜로 읽지 못했어요. 매주 반복이면 “매주 월수금 …”처럼 써 주세요.');
-    const help = await page.locator('#quickDialog .note').textContent();
-    for (const e of ['“매일 7시 기상”', '“매주 월요일”', '“매주 월수금”', '“평일마다”', '“월~금 9시 출근”(매주)', '“오늘부터 1월 1일까지”', '“다음 주 월~금 출장”(그 주만)'])
-      assert(help.includes(e), `Quick add help lacks ${e}: ${help}`);
+    // 0.1.8 사용자 결정: 안내는 늘 보이지 않게 "설명서"로 접어 두고, 읽고 싶을 때만 펼쳐요. 창을 다시 열면 다시 접혀요.
+    assert.equal(await page.locator('#quickDialog .note').count(), 0, 'The long always-visible help must be gone');
+    assert(await page.locator('#quickGuide dl').isHidden(), 'The guide must start folded');
+    await page.locator('#quickGuide summary').click();
+    assert(await page.locator('#quickGuide dl').isVisible(), 'Clicking 설명서 must open the guide');
+    const help = await page.locator('#quickGuide').textContent();
+    for (const e of ['“매일 7시 기상”', '“매주 월요일”', '“매주 월수금”', '“평일마다”', '“월~금 9시 출근” (매주)', '“오늘부터 1월 1일까지”', '“다음 주 월~금 출장” (그 주만)'])
+      assert(help.replace(/\s+/g, ' ').includes(e), `Quick add guide lacks ${e}: ${help}`);
+    const rowLefts = await page.locator('#quickGuide dt').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().left)));
+    assert.equal(new Set(rowLefts).size, 1, 'Guide labels must line up in one column');
+    await page.locator('#quickCancel').click();
+    await page.locator('#quickOpen').click();
+    assert(await page.locator('#quickGuide dl').isHidden(), 'The guide must be folded again when the dialog reopens');
     // 일정으로 바꿔 저장하면 기간 종일 일정, 지정 없이 저장하면 말일 마감 할 일
     await page.locator('#quickInput').fill('월중 Synthetic period event');
     await page.locator('[data-qkind="event"]').click();

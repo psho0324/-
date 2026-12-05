@@ -1785,6 +1785,7 @@
     if (quickDlg.open) return;
     state.quickKind = 'auto';
     $('#quickInput').value = '';
+    $('#quickGuide').open = false; // 설명서는 읽고 싶을 때만 펼치고, 창을 열 때마다 접어 둡니다
     renderQuickPreview();
     markDraftProfile(quickDlg);
     quickDlg.showModal();

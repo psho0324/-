@@ -625,24 +625,39 @@ t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', wa
   for (const s of ['12월 24일부터 26일까지 10시 학회', '내일부터 3일간 9시 교육', '다음 주 월~금 9시 출근'])
     assert.ok(!/“매일”을 넣어/.test(p2(s).error || ''), s);
 }
-// ---- 4. 빠른 추가 아래 안내: 예시를 하나씩 따옴표로 묶고, 따옴표 안의 예시는 그대로 입력해도 막히거나 경고가 나오지 않음
+// ---- 4. 빠른 추가 안내: 예시를 하나씩 따옴표로 묶고, 따옴표 안의 예시는 그대로 입력해도 막히거나 경고가 나오지 않음
+// (0.1.8 사용자 결정) 긴 회색 안내는 늘 보이지 않게 "설명서"로 접어 두고, 항목별로 짧게 정렬함. 틀린 입력은 미리보기에서 알림
 {
   const html = require('fs').readFileSync(require('path').join(__dirname, '../renderer/index.html'), 'utf8');
   const dialog = html.slice(html.indexOf('<dialog id="quickDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="quickDialog"')));
-  const note = (dialog.match(/<p class="note">([\s\S]*?)<\/p>/) || [])[1] || '';
-  const examples = [...note.matchAll(/“([^”]+)”/g)].map((x) => x[1]);
+  assert.ok(!/<p class="note">/.test(dialog), '빠른 추가 창에 늘 보이는 긴 안내가 남아 있음');
+  const guideTag = (dialog.match(/<details id="quickGuide"[^>]*>/) || [])[0];
+  assert.ok(guideTag, '빠른 추가 설명서(접힌 칸)가 없음');
+  assert.ok(!/\sopen\b/.test(guideTag), '설명서는 처음에 접혀 있어야 함');
+  const guide = dialog.slice(dialog.indexOf(guideTag), dialog.indexOf('</details>', dialog.indexOf(guideTag)));
+  assert.match(guide, /<summary[^>]*>설명서<\/summary>/, '접힌 칸 제목은 "설명서"');
+  // 항목 이름과 예시를 줄마다 나란히 둠(dt/dd). 한 줄에 예시는 다섯 개까지
+  const rows = [...guide.matchAll(/<dt>([^<]+)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map((x) => [x[1], x[2]]);
+  assert.deepStrictEqual(rows.map((r) => r[0]), ['날짜', '시간', '길이', '반복', '요일 범위', '기간', '그 밖'], '설명서 항목');
+  for (const [name, body] of rows) assert.ok((body.match(/“/g) || []).length <= 5, `설명서 “${name}” 줄이 길어요: ${body}`);
+  const text = guide.replace(/<[^>]+>/g, ' ');
+  const examples = [...text.matchAll(/“([^”]+)”/g)].map((x) => x[1]);
   for (const e of ['매일 7시 기상', '매주 월요일', '매주 월수금', '평일마다', '월~금 9시 출근', '오늘부터 1월 1일까지', '다음 주 월~금 출장'])
-    assert.ok(examples.includes(e), `안내에 “${e}” 예시가 없음: ${note}`);
+    assert.ok(examples.includes(e), `설명서에 “${e}” 예시가 없음: ${text}`);
   // 주 없는 월~금은 매주, 주를 붙인 월~금은 그 주만이라는 것을 예시 바로 옆에 적음
-  assert.ok(note.includes('“월~금 9시 출근”(매주)') && note.includes('“다음 주 월~금 출장”(그 주만)'), '월~금 예시에 매주/그 주만 설명이 없음: ' + note);
-  // 따옴표 밖에 남은 예시가 없음: 구분용 낱말(날짜:·시간: 등)과 설명만 남음
-  const outside = note.replace(/“[^”]+”/g, '').replace(/\([^)]*\)/g, '');
+  assert.ok(/“월~금 9시 출근”\s*\(매주\)/.test(text) && /“다음 주 월~금 출장”\s*\(그 주만\)/.test(text), '월~금 예시에 매주/그 주만 설명이 없음: ' + text);
+  // 따옴표 밖에 남은 예시가 없음: 항목 이름과 설명만 남음
+  const outside = text.replace(/“[^”]+”/g, '').replace(/\([^)]*\)/g, '');
   assert.ok(!/[0-9]|매일|매주|매달|오늘|내일|마다|부터|까지/.test(outside), '따옴표로 묶지 않은 예시: ' + outside);
-  for (const e of examples) {
+  // 입력창의 흐린 예시도 그대로 입력하면 읽힘
+  const placeholder = (dialog.match(/id="quickInput"[^>]*placeholder="([^"]+)"/) || [])[1] || '';
+  const hints = placeholder.replace(/^예\)\s*/, '').split(/,\s*/);
+  assert.ok(hints.length === 2, '입력창 흐린 예시는 두 개: ' + placeholder);
+  for (const e of [...examples, ...hints]) {
     const r = p2(e);
     assert.ok(!r.invalid && !r.warning, `안내 예시 “${e}”: ${r.error || r.warning}`);
   }
-  n++; console.log(`PASS 빠른 추가 안내 예시 ${examples.length}개를 따옴표로 묶고 모두 읽음`);
+  n++; console.log(`PASS 빠른 추가 설명서(접힘) ${rows.length}줄, 예시 ${examples.length}개와 입력창 예시 ${hints.length}개를 모두 읽음`);
 }
 // "월수금"처럼 요일만 붙여 쓴 말은 경고에 쓰는 법을 함께 보여 줌(받침에 따라 은/는)
 w2('월수금 헬스', '“월수금”은 날짜로 읽지 못했어요. 매주 반복이면 “매주 월수금 …”처럼 써 주세요.', { kind: 'todo', title: '월수금 헬스', repeat: 'none' });
