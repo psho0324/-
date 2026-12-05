@@ -59,7 +59,8 @@ module.exports = async function nativeFeatures(ctx) {
     await field('quickOk').click();
     await field('quickDialog').waitFor({state:'hidden'});
   }
-  await quick('09:00 NATIVE point event');
+  // 실제 시계로 도는 검사라, 0.1.9부터 9시가 지난 뒤 날짜 없이 쓴 "09:00"은 내일이 됩니다. "오늘"을 써서 날짜를 고정합니다.
+  await quick('오늘 09:00 NATIVE point event');
   await quick('23:00 NATIVE duration event 2시간 짜리');
   await until(() => persisted().events.some(e => e.title === 'NATIVE duration event'), 'Native time fixtures were not saved');
   const point = persisted().events.find(e => e.title === 'NATIVE point event');

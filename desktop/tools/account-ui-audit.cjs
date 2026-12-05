@@ -371,7 +371,8 @@ async function scenario(name, options, run) {
     assert.equal(await page.evaluate(() => window.__persisted.projects[0].title), 'Remote goal');
   });
   await scenario('Existing event draft cannot overwrite a newer remote event', { state: connected }, async page => {
-    await page.locator('#quickOpen').click(); await page.locator('#quickInput').fill('09:00 Synthetic event'); await page.locator('#quickOk').click();
+    // 실제 시계로 도는 검사라 "오늘"을 써서 날짜를 고정합니다(0.1.9부터 9시가 지난 뒤 날짜 없이 쓴 09:00은 내일).
+    await page.locator('#quickOpen').click(); await page.locator('#quickInput').fill('오늘 09:00 Synthetic event'); await page.locator('#quickOk').click();
     await page.waitForFunction(() => window.__persisted.events.length === 1);
     await page.locator('[data-nav="calendar"]').click(); await page.locator('.chip').filter({ hasText: 'Synthetic event' }).first().click();
     await page.locator('#ev-memo').fill('Unsaved event memo');
