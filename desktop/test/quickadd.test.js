@@ -680,4 +680,28 @@ w2('연초 계획', '날짜로 읽지 못한 말: “연초”. 날짜를 확인
   t2('12월 22일까지 매주 화요일 9시 회의', { repeat: 'weekly', warning: undefined });
   t2('매일 7시 기상', { repeat: 'daily', repeatUntil: null, warning: undefined }); // 끝이 없는 반복
 }
+// ==== 0.1.9 빠른 추가 (기준 시각 2026-12-05 토 21:00)
+const NOW3 = new Date(2026, 11, 5, 21, 0);
+const p3 = (input, opts = {}, now = NOW3) => parse(input, now, cats, opts);
+const t3 = (input, exp, opts, now) => {
+  const r = p3(input, opts, now);
+  assert.ok(!r.invalid, `"${input}" 막지 않아야 함: ${r.error}`);
+  for (const [k, v] of Object.entries(exp)) assert.deepStrictEqual(r[k], v, `"${input}" → ${k}: ${JSON.stringify(r[k])} (기대 ${JSON.stringify(v)})`);
+  n++; console.log('PASS ' + input + (opts ? ' ' + JSON.stringify(opts) : ''));
+};
+// ---- 1-0. 주를 붙인 요일 범위의 끝 요일은 시작 요일 다음으로 셈(0.1.8: 일요일 시작 주에서 "이번 주 토~일"이
+//      "끝 날짜가 시작 날짜보다 빨라요"로 막혔음. 0.1.8 안내가 권한 바로 그 입력)
+{
+  const camp = { kind: 'event', allDay: true, start: '2026-12-05', end: '2026-12-06', repeat: 'none', title: '캠핑' };
+  for (const weekStart of [0, 1]) {
+    t3('이번 주 토~일 캠핑', camp, { weekStart });
+    t3('이번 주 토요일부터 일요일까지 캠핑', camp, { weekStart });
+    t3('다음 주 토~일 캠핑', { ...camp, start: '2026-12-12', end: '2026-12-13' }, { weekStart });
+    t3('이번 주 토~일 10시 등산', { kind: 'event', title: '등산', start: '2026-12-05T10:00', repeat: 'daily', repeatUntil: '2026-12-06' }, { weekStart });
+    t3('다음 주 금~월 출장', { kind: 'event', allDay: true, start: '2026-12-11', end: '2026-12-14', repeat: 'none', title: '출장' }, { weekStart });
+  }
+  // 주를 넘지 않는 범위는 지금과 같음
+  t3('다음 주 월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', repeat: 'none' });
+  t3('다음 주 월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', repeat: 'none' }, { weekStart: 1 });
+}
 console.log(`\n${n} passed`);
