@@ -13,13 +13,15 @@
 //   repeatWeekdays: [1, 3, 5],         // (0.1.7) weekly일 때 반복할 요일들. 없으면 시작 요일만
 //   repeatLastDay: true,               // (0.1.7) monthly일 때 매달 마지막 날
 //   repeatNth: 1 | 2 | 3 | 4 | -1,     // monthly일 때 그 달의 N번째(-1은 마지막) 시작 요일. 예: 매달 첫째 주 월요일
+//   repeatLunar: true,                 // yearly일 때 시작 날짜의 음력 월·일로 매년(음력 표 lunar.js, 2050년까지)
 //   exceptions: ["2026-11-01"],        // 건너뛸 회차(회차 시작 날짜)
 //   reminder: null | 0 | 5 | 10 ...    // 시작 N분 전 알림
 // }
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.Recurrence = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  // 음력 반복은 음력 표(lunar.js)로 셉니다. 화면에서는 lunar.js가 먼저 로드돼요.
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lunar.js'));
+  else root.Recurrence = factory(root.Lunar);
+})(typeof self !== 'undefined' ? self : this, function (Lunar) {
   const pad = (n) => String(n).padStart(2, '0');
 
   function parseLocal(str) {
@@ -53,6 +55,7 @@
         return new Date(ty, tm, Math.min(d, last), h, mi); // 31일 → 말일로 보정
       }
       case 'yearly': {
+        if (repeatLunar(ev)) return lunarYearStart(base, step, h, mi);
         const ty = y + step;
         const last = new Date(ty, mo + 1, 0).getDate();
         return new Date(ty, mo, Math.min(d, last), h, mi); // 2/29 → 2/28 보정
@@ -85,6 +88,25 @@
       return last.getDate() - ((last.getDay() - dow + 7) % 7);
     }
     return 1 + ((dow - new Date(y, m, 1).getDay() + 7) % 7) + (nth - 1) * 7;
+  }
+
+  // 음력 매년 반복: repeat는 'yearly' 그대로, repeatLunar: true를 적습니다. 음력 월·일은 시작 날짜를 음력으로 바꿔 얻습니다.
+  // - 음력 30일이 없는 해에는 그 달 29일, 윤달 날짜는 다음 해부터 평달의 같은 날(사용자 결정).
+  // - 음력 표(1900~2050년) 밖이면 회차가 없습니다(null). 시작 날짜가 표 밖이면 첫 회만 있습니다.
+  // - 0.1.8 이하에서는 이 칸을 몰라 양력 같은 날로 매년 보입니다.
+  function repeatLunar(ev) {
+    return !!ev && ev.repeat === 'yearly' && ev.repeatLunar === true;
+  }
+  function lunarYearStart(base, step, h, mi) {
+    if (step === 0) return new Date(base);
+    const l = Lunar && Lunar.toLunar(fmtDate(base));
+    if (!l) return null;
+    const year = l.year + step;
+    let key = Lunar.toSolar(year, l.month, l.day, false);
+    if (!key && l.day === 30 && Lunar.monthDays(year, l.month, false) === 29) key = Lunar.toSolar(year, l.month, 29, false);
+    if (!key) return null;
+    const d = parseLocal(key);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, mi);
   }
 
   // 한 회차가 가질 수 있는 최대 간격(ms) — 시작 인덱스를 안전하게 건너뛰기 위함
@@ -162,6 +184,7 @@
 
     for (let i = 0; i < 20000; i++, k++) {
       const s = nthStart(ev, base, k);
+      if (!s) break; // 음력 표 밖
       if (s >= to) break;
       if (until && s >= until) break;
       if (s < base) continue; // N번째 요일: 시작 날짜가 그 달 회차보다 늦으면 다음 달부터
@@ -180,7 +203,8 @@
     const diff = Math.round((parseLocal(key) - parseLocal(ev.start.slice(0, 10))) / 864e5);
     const guess = Math.round(diff / (UNIT_DAYS[ev.repeat] * intervalOf(ev)));
     for (const k of [guess, guess - 1, guess + 1, guess - 2, guess + 2]) {
-      if (k >= 0 && fmtDate(nthStart(ev, base, k)) === key) return k;
+      const s = k >= 0 ? nthStart(ev, base, k) : null;
+      if (s && fmtDate(s) === key) return k;
     }
     return -1;
   }
@@ -209,17 +233,18 @@
     // 요일 목록·말일 표시·N번째 요일을 바꾸면 반복 종류를 바꾼 것처럼 회차를 맞출 수 없어 그대로 둡니다.
     if (!UNIT_DAYS[before.repeat] || before.repeat !== after.repeat || intervalOf(before) !== intervalOf(after) ||
         String(daysBefore) !== String(daysAfter) || (before.repeatLastDay === true) !== (after.repeatLastDay === true) ||
-        repeatNth(before) !== repeatNth(after) ||
+        repeatNth(before) !== repeatNth(after) || repeatLunar(before) !== repeatLunar(after) ||
         before.start.slice(0, 10) === after.start.slice(0, 10)) return same;
     const base = parseLocal(after.start);
     const move = daysBefore ? (key) => moveOnWeekdays(before, after, daysBefore, key) : (key) => {
       const k = occurrenceIndex(before, key);
-      return k < 0 ? key : fmtDate(nthStart(after, base, k));
+      const s = k < 0 ? null : nthStart(after, base, k);
+      return s ? fmtDate(s) : key;
     };
     const moved = { exceptions: [...new Set(exceptions.map(move))], doneOn: {} };
     for (const [key, value] of Object.entries(doneOn)) moved.doneOn[move(key)] = value;
     return moved;
   }
 
-  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange, repeatWeekdays, repeatNth, nthWeekdayOf, moveOccurrenceKeys };
+  return { parseLocal, fmtDate, fmtDateTime, occurrencesInRange, repeatWeekdays, repeatNth, nthWeekdayOf, repeatLunar, moveOccurrenceKeys };
 });

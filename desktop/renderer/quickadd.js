@@ -6,6 +6,7 @@
 //           repeatWeekdays: [1, 3, 5] (weekly에서 여러 요일: "매주 월수금", "평일마다", "주말마다", 주 없이 쓴 "월~금")
 //           repeatLastDay: true (monthly에서 매달 마지막 날: "매달 말일")
 //           repeatNth: 1~4 | -1 (monthly에서 그 달의 N번째·마지막 요일: "매달 첫째 주 월요일", "격월 마지막 금요일")
+//           repeatLunar: true (yearly에서 음력 날짜로 매년: "매년 음력 3월 3일". 첫 회차 날짜의 음력 월·일을 씁니다)
 //           시각이 있는 반복은 일정, 시각 없는 반복은 반복 할 일(date = 첫 회차)입니다. "일정:"을 붙이면 종일 반복 일정.
 //   todo : date(마감일, 없으면 null. 반복 할 일이면 첫 회차)
 //   warning: 날짜처럼 보이지만 읽지 못해 제목에 남은 말(막지는 않고 미리보기에서 알림)
@@ -15,6 +16,8 @@
   const Holidays = typeof module !== 'undefined' && module.exports ? require('./holidays.js') : root.Holidays;
   // 반복 회차는 달력과 같은 전개 규칙(recurrence.js)으로 셉니다. 화면에서는 recurrence.js가 먼저 로드돼요.
   const Recurrence = typeof module !== 'undefined' && module.exports ? require('./recurrence.js') : root.Recurrence;
+  // 음력 날짜는 앱의 음력 표(lunar.js, 1900~2050년)로 양력으로 바꿉니다. 화면에서는 lunar.js가 먼저 로드돼요.
+  const Lunar = typeof module !== 'undefined' && module.exports ? require('./lunar.js') : root.Lunar;
   const pad = (n) => String(n).padStart(2, '0');
   const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -121,9 +124,12 @@
       const candidate = new Date(y, mo - 1, d);
       return candidate.getFullYear() === y && candidate.getMonth() === mo - 1 && candidate.getDate() === d;
     };
-    // 음력 날짜는 양력으로 바꿀 표가 없어 양력으로 잘못 읽지 않도록 막습니다.
-    if (/(^|\s)음력(?:으로)?(?=\s|\d|$)/.test(rest) && /\d{1,2}\s*월|\d{1,2}\s*[/.]\s*\d{1,2}|\d{1,2}\s*일(?!\s*(?:간|동안|뒤|후))|윤\s*\d/.test(rest)) {
-      invalid('음력 날짜는 아직 못 읽어요. 양력 날짜로 바꿔 입력해 주세요.');
+    // 음력 날짜: "음력 3월 3일", "음력 12/1", "2028년 음력 3월 3일", "음력 윤6월 10일"은 아래 날짜 읽기에서 음력 표로 읽습니다.
+    // 그 모양이 아닌데 음력과 숫자가 있으면(예: "음력 3월 생일") 양력으로 잘못 읽지 않도록 막습니다.
+    const LUNAR_DATE = '(?:(\\d{4})\\s*년\\s*)?음력(?:으로)?\\s*(?:(\\d{4})\\s*년\\s*)?(윤\\s*(?:달\\s*)?)?(\\d{1,2})\\s*(?:월\\s*(\\d{1,2})\\s*일|[/.]\\s*(\\d{1,2}))';
+    if (/(^|\s)음력(?:으로)?(?=\s|\d|$)/.test(rest) && /\d{1,2}\s*월|\d{1,2}\s*[/.]\s*\d{1,2}|\d{1,2}\s*일(?!\s*(?:간|동안|뒤|후))|윤\s*\d/.test(rest) &&
+        !new RegExp(`(^|\\s)${LUNAR_DATE}`).test(rest)) {
+      invalid('음력 날짜는 “음력 3월 3일 …”처럼 월과 일을 함께 입력해 주세요.');
     }
 
     // 말머리: "할 일:" / "일정:"
@@ -497,8 +503,51 @@
       return new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last));
     };
     const COUNT = { 한: 1, 두: 2, 세: 3, 네: 4, 일: 1 };
+    // 음력 날짜 → 양력. 연도가 없으면 floor 이후 가장 가까운 날. 음력 30일이 없는 해(달)는 29일(사용자 결정 3).
+    // 매년 반복이면 윤달은 평달로 읽고(사용자 결정 4), 첫 회가 29일로 당겨졌으면 30일이 있는 지난 회차를 첫 회로 잡습니다
+    // (반복은 첫 회 날짜의 음력 월·일을 쓰므로, 그래야 30일이 있는 해에 30일에 놓입니다).
+    let lunarRead = null; // { text, month, day, leap, yearly, short: 29일로 당겼음, back: 지난 회차를 첫 회로 }
+    const lunarAt = (spec, floor) => {
+      if (!Lunar || spec.month < 1 || spec.month > 12 || spec.day < 1 || spec.day > 30) return null;
+      const outside = () => { invalid(`음력 날짜는 음력 표가 있는 ${Lunar.RANGE.lunarFirst.year + 1}~${Lunar.RANGE.lunarLast.year}년만 읽을 수 있어요.`); return null; };
+      if (spec.year && (spec.year <= Lunar.RANGE.lunarFirst.year || spec.year > Lunar.RANGE.lunarLast.year)) return outside();
+      const leap = spec.leap && !spec.yearly;
+      const on = (y) => {
+        const k = Lunar.toSolar(y, spec.month, spec.day, leap)
+          || (spec.day === 30 && Lunar.monthDays(y, spec.month, leap) === 29 ? Lunar.toSolar(y, spec.month, 29, leap) : null);
+        if (!k) return null;
+        const [yy, mm, dd] = k.split('-').map(Number);
+        return { date: new Date(yy, mm - 1, dd), short: !Lunar.toSolar(y, spec.month, spec.day, leap) };
+      };
+      let hit = null, year = null;
+      if (spec.year) { year = spec.year; hit = on(year); }
+      else {
+        const l = Lunar.toLunar(key(floor));
+        if (!l) return null;
+        for (let y = l.year; y <= Lunar.RANGE.lunarLast.year && !hit; y++) {
+          const d = on(y);
+          if (d && d.date >= floor) { hit = d; year = y; }
+          if (!leap && y > l.year + 1) break; // 평달은 올해·내년 안에 있음
+        }
+      }
+      if (!hit) return spec.year ? null : outside(); // 연도를 쓴 없는 날짜(예: 윤달이 없는 해)는 아래에서 날짜 안내
+      spec.short = hit.short;
+      if (spec.yearly && hit.short) { // 30일이 있는 지난 해를 첫 회로
+        for (let y = year - 1; y >= Lunar.RANGE.lunarFirst.year; y--) {
+          const k = Lunar.toSolar(y, spec.month, 30, false);
+          if (k) { const [yy, mm, dd] = k.split('-').map(Number); spec.back = true; return new Date(yy, mm - 1, dd); }
+        }
+      }
+      return hit.date;
+    };
     const readDate = () => {
       let g;
+      if ((g = grab(new RegExp(`(^|\\s)${LUNAR_DATE}${SUF}`)))) {
+        const spec = { text: `${g[4] ? '윤' : ''}${+g[5]}월 ${+(g[6] || g[7])}일`, year: +(g[2] || g[3]) || null, leap: !!g[4],
+          month: +g[5], day: +(g[6] || g[7]), yearly: out.repeat === 'yearly' };
+        lunarRead = spec;
+        return { mark: g.mark, type: 'lunar', at: (floor) => lunarAt(spec, floor) };
+      }
       if ((g = grab(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/))) return fixed(g, ymd(+g[1], +g[2], +g[3]));
       if ((g = grab(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) return fixed(g, ymd(+g[1], +g[2], +g[3]));
       // 한 번만 있는 N번째 요일: 다음달 첫째 주 월요일, 12월 마지막 주 금요일, (달 없이) 둘째 화요일
@@ -559,6 +608,10 @@
     if (span != null && (second || (first && first.mark === '까지'))) {
       invalid('기간 길이는 “12월 3일부터 3박 4일”처럼 시작 날짜와 함께 입력해 주세요.');
     }
+    // 음력 날짜를 다른 날짜와 이어 쓴 기간은 뒤 날짜가 음력인지 양력인지 알 수 없어 막습니다.
+    if (second && (first.type === 'lunar' || second.type === 'lunar')) {
+      invalid('음력 날짜로 기간은 아직 만들 수 없어요. “음력 3월 3일부터 3일간 …”처럼 기간 길이로 입력해 주세요.');
+    }
     if (second) {
       const [from, to] = first.mark === '까지' || second.mark === '부터' ? [second, first] : [first, second];
       if (from.mark === '까지' || to.mark === '부터') invalid('기간은 “오늘부터 1월 1일까지”처럼 “부터”와 “까지”를 붙여 입력해 주세요.');
@@ -574,7 +627,7 @@
       const deadline = first.mark === '까지' && (
         (out.repeat === 'weekly' && first.type === 'dow' && repeatDow == null) ||
         (out.repeat === 'monthly' && first.type === 'day' && repeatDay == null) ||
-        (out.repeat === 'yearly' && first.type === 'md'));
+        (out.repeat === 'yearly' && (first.type === 'md' || first.type === 'lunar')));
       if (first.mark === '부터' && out.repeat === 'none' && span == null) fromOnly = true;
       if (!d) invalid();
       else if (out.repeat !== 'none' && first.mark === '까지' && !deadline) {
@@ -621,6 +674,24 @@
         if (until && until < date) invalid('반복 기간 안에 해당 날짜가 없어요. 시작이나 끝 날짜를 확인해 주세요.');
       }
     }
+    // 음력 날짜: 매년 반복이면 음력 반복(repeatLunar), 반복이 없으면 한 번만 만들고 매년 쓰는 법을 알려 줍니다(사용자 결정 5).
+    let lunarNotice = null;
+    if (lunarRead && !out.invalid) {
+      const said = `“음력 ${lunarRead.text}”`;
+      if (out.repeat !== 'none' && out.repeat !== 'yearly') {
+        invalid('음력 날짜는 매년 반복만 만들 수 있어요. “매년 음력 3월 3일 …”처럼 입력해 주세요.');
+      } else if (out.repeat === 'yearly') {
+        out.repeatLunar = true;
+        if (lunarRead.leap) lunarNotice = `윤달 날짜는 해마다 평달 ${lunarRead.month}월 ${lunarRead.day}일에 반복해요.`;
+        else if (lunarRead.short) {
+          lunarNotice = `음력 ${lunarRead.month}월 ${lunarRead.day}일이 없는 해에는 29일에 표시해요.` +
+            (lunarRead.back && date ? ` 30일이 있는 지난 회차(${date.getMonth() + 1}/${date.getDate()})부터 시작해요.` : '');
+        }
+      } else {
+        lunarNotice = `${said}은 한 번만 만들어요. 매년 반복이면 “매년 음력 ${lunarRead.text} …”처럼 써 주세요.` +
+          (lunarRead.short ? ` 그해 음력 ${lunarRead.leap ? '윤' : ''}${lunarRead.month}월은 29일까지라 29일로 잡았어요.` : '');
+      }
+    }
     const hasTime = startMin != null;
     if (weekendDay && !hasTime) out.allDay = true; // 주말은 일정이면 종일(할 일이면 그날 마감)
 
@@ -650,6 +721,7 @@
     if (repeatDays) out.repeatWeekdays = repeatDays;
     if (lastDay) out.repeatLastDay = true;
     if (repeatNth != null) out.repeatNth = repeatNth;
+    if (lunarNotice) out.notice = lunarNotice;
     // 시각 없는 반복은 반복 할 일, 시각이 있거나 종일인 반복은 일정입니다(12/4 결정).
     // 월초·월중·월말 기간 하나만 있으면 지정이 없을 때 마지막 날 마감 할 일입니다(종일·시각이 있으면 일정).
     const periodSpan = !!(periodDays && date && rangeEnd && +date === +periodDays[0] && +rangeEnd === +periodDays[1]);
@@ -698,7 +770,7 @@
       const first = event ? out.start : out.date;
       const series = { id: 'quick', start: first, end: event ? out.end : out.date, allDay: !event || out.allDay, timeType: out.timeType,
         repeat: out.repeat, repeatInterval: out.repeatInterval, repeatUntil: out.repeatUntil,
-        repeatWeekdays: out.repeatWeekdays, repeatLastDay: out.repeatLastDay, repeatNth: out.repeatNth };
+        repeatWeekdays: out.repeatWeekdays, repeatLastDay: out.repeatLastDay, repeatNth: out.repeatNth, repeatLunar: out.repeatLunar };
       const u = Recurrence.parseLocal(out.repeatUntil);
       const count = Recurrence.occurrencesInRange(series, Recurrence.parseLocal(first.slice(0, 10)),
         new Date(u.getFullYear(), u.getMonth(), u.getDate() + 1)).length;

@@ -8,7 +8,8 @@
   window.addEventListener('error', (e) => reportScreenError('screen', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => reportScreenError('promise', e.reason));
 
-  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, repeatWeekdays, repeatNth, nthWeekdayOf, moveOccurrenceKeys } = window.Recurrence;
+  const { fmtDate, fmtDateTime, parseLocal, occurrencesInRange, repeatWeekdays, repeatNth, nthWeekdayOf, repeatLunar, moveOccurrenceKeys } = window.Recurrence;
+  const Lunar = window.Lunar;
   const $ = (sel, root = document) => root.querySelector(sel);
 
   const COLORS = ['#3b82f6', '#ef4444', '#22a06b', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
@@ -391,7 +392,7 @@
   const TODO_REPEATS = ['daily', 'weekly', 'monthly', 'yearly'];
   const isRepeatingTodo = (t) => TODO_REPEATS.includes(t.repeat) && typeof t.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.due);
   const todoSeries = (t) => ({ id: t.id, start: t.due, end: t.due, allDay: true, repeat: t.repeat, repeatInterval: t.repeatInterval,
-    repeatUntil: t.repeatUntil || null, repeatWeekdays: t.repeatWeekdays, repeatLastDay: t.repeatLastDay, repeatNth: t.repeatNth,
+    repeatUntil: t.repeatUntil || null, repeatWeekdays: t.repeatWeekdays, repeatLastDay: t.repeatLastDay, repeatNth: t.repeatNth, repeatLunar: t.repeatLunar,
     exceptions: Array.isArray(t.exceptions) ? t.exceptions : [] });
   function todoDates(t, from, to) { // [from, to) 안의 회차 날짜
     if (!isRepeatingTodo(t)) return [];
@@ -1739,6 +1740,7 @@
       : r.repeat === 'weekly' ? `${n > 1 ? n + '주마다' : '매주'} ${days ? weekdayListText(days) : DOW[s.getDay()] + '요일'}`
       : r.repeat === 'monthly' ? `${n > 1 ? n + '개월마다' : '매달'} ${r.repeatLastDay === true ? '말일'
         : repeatNth(r) ? `${NTH_TEXT[repeatNth(r)]} ${DOW[s.getDay()]}요일` : s.getDate() + '일'}`
+      : repeatLunar(r) && Lunar.toLunar(r.date) ? `${n > 1 ? n + '년마다' : '매년'} 음력 ${Lunar.toLunar(r.date).month}월 ${Lunar.toLunar(r.date).day}일`
       : `${n > 1 ? n + '년마다' : '매년'} ${s.getMonth() + 1}월 ${s.getDate()}일`;
     return `${what} 반복${r.repeatUntil ? ` · ${dateText(r.repeatUntil)}까지` : ''}`;
   }
@@ -1804,6 +1806,7 @@
       ...(repeating && repeatWeekdays(r) ? { repeatWeekdays: repeatWeekdays(r) } : {}),
       ...(repeating && r.repeat === 'monthly' && r.repeatLastDay === true ? { repeatLastDay: true } : {}),
       ...(repeating && repeatNth(r) ? { repeatNth: repeatNth(r) } : {}),
+      ...(repeating && repeatLunar(r) ? { repeatLunar: true } : {}),
     };
     if (r.kind === 'event') {
       const cat = r.categoryId ? catById(r.categoryId) : null;
@@ -2136,6 +2139,22 @@
     note.textContent = note.hidden ? '' : fits ? `매달 ${NTH_TEXT[v]} ${info.dow}요일에 반복해요.`
       : `시작 날짜는 ${info.last && info.nth >= 4 ? '마지막' : NTH_TEXT[info.nth]} ${info.dow}요일이에요. 저장하면 그 뒤 첫 ${NTH_TEXT[v]} ${info.dow}요일부터 시작해요.`;
   }
+  // 음력 매년 반복: 시작 날짜의 음력 날짜를 보여 주고, 윤달·30일·표 범위를 알려 줍니다. 표 밖의 날짜면 고를 수 없어요.
+  function syncLunarRow(prefix, rep, startKey) {
+    const row = $(`#${prefix}-lunar-row`), box = $(`#${prefix}-lunar`), note = $(`#${prefix}-lunar-note`);
+    const l = startKey && Lunar ? Lunar.toLunar(startKey) : null;
+    row.hidden = rep !== 'yearly';
+    box.disabled = !l;
+    if (!l) box.checked = false;
+    $(`#${prefix}-lunar-date`).textContent = l ? `음력 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일`
+      : startKey ? `음력 표(${Lunar.RANGE.solarFirst.slice(0, 4)}~${Lunar.RANGE.solarLast.slice(0, 4)}년) 밖의 날짜예요` : '';
+    note.hidden = row.hidden || !box.checked;
+    note.textContent = note.hidden ? '' : [
+      l.leap ? `윤달 날짜는 다음 해부터 평달 ${l.month}월 ${l.day}일에 반복해요.` : '',
+      l.day === 30 ? '음력 30일이 없는 해에는 29일에 표시해요.' : '',
+      `음력 표가 있는 ${Lunar.RANGE.solarLast.slice(0, 4)}년까지 표시해요.`,
+    ].filter(Boolean).join(' ');
+  }
   // 시작 날짜 이후 첫 N번째 요일(요일은 시작 날짜의 요일)
   function firstNthDay(key, nth) {
     const d = parseLocal(key);
@@ -2159,6 +2178,7 @@
     $('#ev-weekdays-row').hidden = rep !== 'weekly';
     $('#ev-lastday-row').hidden = rep !== 'monthly';
     syncNthRow('ev', rep, startKey);
+    syncLunarRow('ev', rep, startKey);
     $('#ev-weekdays-note').hidden = rep !== 'weekly' || !startKey || weekdayPicks($('#ev-weekdays')).includes(parseLocal(startKey).getDay());
 
     // 반복 일정은 끝나는 날짜 대신 "반복 종료일"을 쓰므로 종료 날짜는 시작일과 같게 고정
@@ -2235,6 +2255,7 @@
     setWeekdayPicks($('#ev-weekdays'), repeatWeekdays(ev) || (sd ? [parseLocal(sd).getDay()] : []));
     $('#ev-lastday').checked = ev?.repeat === 'monthly' && ev.repeatLastDay === true;
     $('#ev-nth').value = String(repeatNth(ev) || '');
+    $('#ev-lunar').checked = repeatLunar(ev);
     $('#ev-interval').value = ev?.repeatInterval || 1;
     $('#ev-until').value = ev?.repeatUntil || '';
     $('#ev-reminder').value = ev?.reminder == null ? '' : String(ev.reminder);
@@ -2278,6 +2299,8 @@
     // 매달 N번째 요일: 시작 날짜가 그 회차가 아니면 그 뒤 첫 회차로 맞춥니다.
     const nth = $('#ev-repeat').value === 'monthly' && !lastDay ? Number($('#ev-nth').value) || null : null;
     if (nth && sd) sd = firstNthDay(sd, nth);
+    // 음력 매년: 음력 월·일은 시작 날짜에서 얻으므로 표 안의 날짜일 때만 저장합니다.
+    const lunar = $('#ev-repeat').value === 'yearly' && $('#ev-lunar').checked && !!sd && !!Lunar.toLunar(sd);
     // 반복 일정은 하루짜리 일정으로 저장 (끝나는 날짜는 "반복 종료일"이 정함)
     const point = !allDay && $('#ev-point').checked;
     const ed = point || $('#ev-repeat').value !== 'none' ? sd : ($('#ev-end-date').value || sd);
@@ -2347,6 +2370,8 @@
     else delete obj.repeatLastDay;
     if (nth) obj.repeatNth = nth;
     else delete obj.repeatNth;
+    if (lunar) obj.repeatLunar = true;
+    else delete obj.repeatLunar;
 
     if (!$('#ev-done-row').hidden && editing.occDate && $('#ev-done').checked !== isDoneOn(obj, editing.occDate)) {
       setOccDone(obj, editing.occDate, $('#ev-done').checked);
@@ -2408,6 +2433,7 @@
     $('#td-weekdays-row').hidden = rep !== 'weekly';
     $('#td-lastday-row').hidden = rep !== 'monthly';
     syncNthRow('td', rep, $('#td-due').value);
+    syncLunarRow('td', rep, $('#td-due').value);
     $('#td-repeat-note').hidden = !repeating;
     $('#td-due-lbl').textContent = repeating ? '시작일' : '마감일';
     $('#td-due').setAttribute('aria-label', repeating ? '시작일' : '마감일');
@@ -2434,6 +2460,7 @@
     setWeekdayPicks($('#td-weekdays'), (repeating && repeatWeekdays(t)) || (t?.due ? [parseLocal(t.due).getDay()] : []));
     $('#td-lastday').checked = repeating && t.repeat === 'monthly' && t.repeatLastDay === true;
     $('#td-nth').value = String((repeating && repeatNth(t)) || '');
+    $('#td-lunar').checked = repeating && repeatLunar(t);
     $('#td-done').checked = repeating ? !!tdOccDate && isTodoDoneOn(t, tdOccDate) : !!t?.done;
     syncTodoForm();
     $('#td-memo').value = t?.memo || '';
@@ -2474,6 +2501,7 @@
     if (lastDay) { const d = parseLocal(due); due = fmtDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
     const nth = repeat === 'monthly' && !lastDay ? Number($('#td-nth').value) || null : null;
     if (nth) due = firstNthDay(due, nth);
+    const lunar = repeat === 'yearly' && $('#td-lunar').checked && !!due && !!Lunar.toLunar(due);
     const until = repeating ? $('#td-until').value || null : null;
     if (until && until < due) return showError('#td-error', '반복 종료일은 시작일보다 같거나 늦어야 해요.');
     const t = editingTodo || { id: uid(), createdAt: Date.now(), done: false, projectId: null };
@@ -2501,6 +2529,8 @@
       else delete t.repeatLastDay;
       if (nth) t.repeatNth = nth;
       else delete t.repeatNth;
+      if (lunar) t.repeatLunar = true;
+      else delete t.repeatLunar;
       if (!isObj(t.doneOn)) t.doneOn = {};
       // 반복 할 일 자체는 완료 상태로 두지 않습니다(완료는 날짜마다).
       if (t.done) setTodoDone(t, false);
@@ -2510,7 +2540,7 @@
         if (Array.isArray(t.exceptions)) t.exceptions = moved.exceptions;
       }
     } else {
-      for (const k of ['repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'repeatLastDay', 'repeatNth']) delete t[k];
+      for (const k of ['repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'repeatLastDay', 'repeatNth', 'repeatLunar']) delete t[k];
       if (!!t.done !== $('#td-done').checked) setTodoDone(t, $('#td-done').checked);
     }
     if (!editingTodo) {
@@ -3000,6 +3030,7 @@
     $('#ev-weekdays').addEventListener('change', syncEventForm);
     $('#ev-lastday').addEventListener('change', syncEventForm);
     $('#ev-nth').addEventListener('change', syncEventForm);
+    $('#ev-lunar').addEventListener('change', syncEventForm);
     $('#eventForm').addEventListener('submit', (e) => { e.preventDefault(); saveEvent(); });
     $('#ev-cancel').addEventListener('click', () => evDlg.close());
     $('#ev-delete-one').addEventListener('click', () => deleteEvent(true));
@@ -3023,6 +3054,7 @@
     });
     $('#td-lastday').addEventListener('change', syncTodoForm);
     $('#td-nth').addEventListener('change', syncTodoForm);
+    $('#td-lunar').addEventListener('change', syncTodoForm);
     $('#td-cancel').addEventListener('click', () => tdDlg.close());
     $('#td-delete').addEventListener('click', () => {
       const latest = freshDraftItem('todos', editingTodo, todoDraftBase, '#td-error');

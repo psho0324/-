@@ -297,9 +297,7 @@ t('차주에게 연락', { kind: 'todo', title: '차주에게 연락', date: nul
 t('차주 연락처 확인', { kind: 'todo', title: '차주 연락처 확인', date: null, warning: undefined });
 t('금주 결심', { kind: 'todo', title: '금주 결심', date: null, warning: undefined });
 t('금주에 성공', { kind: 'todo', title: '금주에 성공', date: null, warning: undefined });
-// 음력 날짜는 양력으로 잘못 읽지 않고 막습니다.
-blocked('음력 3월 3일 제사', '음력 날짜는 아직 못 읽어요');
-blocked('음력 12/1 차례', '음력 날짜는 아직 못 읽어요');
+// 음력 날짜는 음력 표로 읽습니다(예전에는 표가 없어 막았음. 아래 음력 날짜 표 참고).
 t('음력 생일 챙기기', { kind: 'todo', title: '음력 생일 챙기기', date: null }); // 날짜가 없으면 제목 그대로
 // N번째 요일 반복은 매달·N개월마다만 만들고(repeatNth), 한 번만 있는 N번째 요일은 그 달의 날짜로 읽습니다.
 // (예전에는 저장할 칸이 없어 "매달 첫째 주 월요일"·"매월 마지막 주 금요일"을 막았습니다. 아래 N번째 요일 반복 표 참고)
@@ -385,6 +383,38 @@ blocked('매달 다섯째 토요일 모임', '마지막');                  // �
 blocked('매주 첫째 월요일 회의', '번째 요일');
 blocked('매일 첫째 주 월요일 회의', '번째 요일');
 blocked('매달 15일 첫째 주 월요일 회의', '번째 요일');          // 날짜와 N번째 요일을 같이 쓰면 어느 쪽인지 모름
+// ---- 음력 날짜(음력 표 1900~2050년). 기준 2026-11-04 = 음력 2026년 9월 25일
+// "매년 음력 …"은 음력 매년 반복(repeat: yearly + repeatLunar), "매년" 없이 쓰면 한 번만 만들고 매년 쓰는 법을 안내합니다(사용자 결정 5).
+const told = (input, says, exp) => {
+  const r = parse(input, NOW, cats);
+  assert.ok(!r.invalid, `"${input}" 막힘: ${r.error}`);
+  assert.ok((r.notice || '').includes(says), `"${input}" 안내: ${r.notice} (기대 포함: ${says})`);
+  for (const [k, v] of Object.entries(exp)) assert.strictEqual(r[k], v, `"${input}" → ${k}: ${r[k]} (기대 ${v})`);
+  n++; console.log('PASS (안내) ' + input);
+};
+t('매년 음력 3월 3일 생신', { kind: 'todo', repeat: 'yearly', repeatInterval: 1, repeatLunar: true, date: '2027-04-09', title: '생신', notice: undefined });
+t('매년 음력 3월 3일 저녁 7시 가족 모임', { kind: 'event', repeat: 'yearly', repeatLunar: true, start: '2027-04-09T19:00', title: '가족 모임' });
+t('매년 음력으로 10월 30일 기일', { repeat: 'yearly', repeatLunar: true, date: '2026-12-08', title: '기일' }); // 올해 음력 10월은 30일까지 있음
+t('2년마다 음력 3월 3일 모임', { repeat: 'yearly', repeatInterval: 2, repeatLunar: true, date: '2027-04-09' });
+t('매년 3월 3일 생일', { repeat: 'yearly', repeatLunar: undefined, date: '2027-03-03' });            // 양력은 그대로
+told('음력 3월 3일 제사', '“매년 음력 3월 3일 …”', { kind: 'todo', repeat: 'none', repeatLunar: undefined, date: '2027-04-09', title: '제사' });
+told('음력 12/1 차례', '“매년 음력 12월 1일 …”', { date: '2027-01-08', title: '차례' });
+told('음력 3월 3일 오후 2시 성묘', '매년', { kind: 'event', start: '2027-04-09T14:00', title: '성묘' });
+told('2028년 음력 3월 3일 여행', '매년', { date: '2028-03-28', repeat: 'none', title: '여행' });
+told('음력 9월 30일 제사', '29일', { date: '2026-11-08', title: '제사' });                     // 올해 음력 9월은 29일까지
+told('음력 윤6월 10일 기념', '매년', { date: '2036-08-01', title: '기념' });                    // 다음 윤6월은 2036년
+told('매년 음력 윤6월 10일 기념', '평달 6월 10일', { repeat: 'yearly', repeatLunar: true, date: '2027-07-13', title: '기념' }); // 사용자 결정 4
+// 음력 30일이 없는 해는 29일(사용자 결정 3). 첫 회는 30일이 있는 지난 회차로 잡아야 다음 해들의 30일이 맞습니다.
+told('매년 음력 1월 30일 기일', '29일', { repeat: 'yearly', repeatLunar: true, date: '2026-03-18', title: '기일' });
+t('매년 음력 3월 3일까지 보고', { kind: 'todo', repeat: 'yearly', repeatLunar: true, date: '2027-04-09', repeatUntil: null, title: '보고' }); // 까지 = 그날 마감
+told('음력 3월 3일부터 3일간 여행', '매년', { kind: 'event', allDay: true, start: '2027-04-09', end: '2027-04-11', title: '여행' });
+blocked('음력 3월 3일부터 3월 5일까지 여행', '기간');
+blocked('매달 음력 1일 고사', '음력');
+blocked('매주 음력 3월 3일 모임', '매년');
+blocked('2051년 음력 3월 3일 여행', '2050');
+blocked('음력 13월 1일 행사', '날짜');
+blocked('음력 2월 31일 행사', '날짜');
+blocked('음력 3월 생일', '월과 일');
 // ---- 12/4 결정 (c) N일간·N일 동안 = 시작일(없으면 오늘)부터 N일. 할 일이면 마지막 날이 마감
 t('내일부터 3일간 휴가', { kind: 'event', allDay: true, start: '2026-11-05', end: '2026-11-07', title: '휴가', warning: undefined });
 t('3일 동안 출장', { kind: 'event', allDay: true, start: '2026-11-04', end: '2026-11-06', title: '출장' });

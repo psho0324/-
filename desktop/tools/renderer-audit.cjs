@@ -535,6 +535,79 @@ async function scenario(name, fixture, run, native = false) {
     const report = (await saved()).todos.find(t => t.title === 'Synthetic report');
     assert.deepEqual([report.due, report.repeat, report.repeatNth], ['2026-12-07', 'monthly', 1]);
   });
+  await scenario('The editors and quick add repeat every year on a lunar date', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-04T09:00:00+09:00')); // 음력 2026년 9월 25일
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#newEvent').click();
+    await page.locator('#ev-title').fill('Synthetic family dinner');
+    await page.locator('#ev-allday').check();
+    await page.locator('#ev-start-date').fill('2027-04-09'); await page.locator('#ev-start-date').dispatchEvent('change'); // 음력 3월 3일
+    assert(await page.locator('#ev-lunar-row').isHidden(), 'Lunar option shown without a yearly repeat');
+    await page.locator('#ev-repeat').selectOption('yearly');
+    assert(await page.locator('#ev-lunar-row').isVisible(), 'Lunar option missing for a yearly repeat');
+    assert.equal(await page.locator('#ev-lunar-date').textContent(), '음력 3월 3일');
+    await page.locator('#ev-lunar').check();
+    assert.match(await page.locator('#ev-lunar-note').textContent(), /2050년/);
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).events.length === 1);
+    let ev = (await saved()).events[0];
+    assert.deepEqual([ev.repeat, ev.repeatLunar, ev.start], ['yearly', true, '2027-04-09']);
+    // 다음 해는 음력 3월 3일의 양력 날짜(2028-03-28)에, 양력 같은 날(2028-04-09)에는 없음
+    await page.locator('#dp-year').selectOption('2028'); await page.locator('#dp-month').selectOption('2');
+    const on = async (date, title) => page.locator(`.cell[data-date="${date}"] .chip`, {hasText:title}).count();
+    assert.equal(await on('2028-03-28', 'Synthetic family dinner'), 1);
+    await page.locator('#dp-month').selectOption('3');
+    assert.equal(await on('2028-04-09', 'Synthetic family dinner'), 0);
+    await page.locator('#dp-month').selectOption('2');
+    await page.locator(`.cell[data-date="2028-03-28"] .chip`, {hasText:'Synthetic family dinner'}).click();
+    assert(await page.locator('#ev-lunar').isChecked(), 'Saved lunar option not shown');
+    await page.locator('#ev-lunar').uncheck();
+    await page.locator('#eventForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeatLunar' in JSON.parse(localStorage.getItem('planner-data')).events[0]));
+    // 윤달 날짜는 평달에 반복한다고 알려 줌(2025년 윤6월 10일)
+    await page.locator('#newEvent').click();
+    await page.locator('#ev-start-date').fill('2025-08-03'); await page.locator('#ev-start-date').dispatchEvent('change');
+    await page.locator('#ev-repeat').selectOption('yearly');
+    assert.equal(await page.locator('#ev-lunar-date').textContent(), '음력 윤6월 10일');
+    await page.locator('#ev-lunar').check();
+    assert.match(await page.locator('#ev-lunar-note').textContent(), /평달 6월 10일/);
+    await page.locator('#ev-cancel').click();
+    // 할 일: 매년 음력 반복, 반복을 끄면 칸이 남지 않음
+    await page.locator('[data-nav="todos"]').click();
+    await page.locator('#todo-create').click();
+    await page.locator('#td-title').fill('Synthetic memorial');
+    await page.locator('#td-due').fill('2027-04-09'); await page.locator('#td-due').dispatchEvent('change');
+    await page.locator('#td-repeat').selectOption('yearly');
+    assert.equal(await page.locator('#td-lunar-date').textContent(), '음력 3월 3일');
+    await page.locator('#td-lunar').check();
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos.some(t => t.title === 'Synthetic memorial'));
+    let memo = (await saved()).todos.find(t => t.title === 'Synthetic memorial');
+    assert.deepEqual([memo.due, memo.repeat, memo.repeatLunar], ['2027-04-09', 'yearly', true]);
+    await page.locator('.todo-title', {hasText:'Synthetic memorial'}).click();
+    assert(await page.locator('#td-lunar').isChecked());
+    await page.locator('#td-repeat').selectOption('none');
+    await page.locator('#todoForm button[type="submit"]').click();
+    await page.waitForFunction(() => !('repeat' in JSON.parse(localStorage.getItem('planner-data')).todos.find(t => t.title === 'Synthetic memorial')));
+    memo = (await saved()).todos.find(t => t.title === 'Synthetic memorial');
+    assert.equal('repeatLunar' in memo, false);
+    // 빠른 추가: "매년 음력 3월 3일"은 음력 반복, "음력 3월 3일"은 한 번만 + 안내
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('매년 음력 3월 3일 Synthetic birthday');
+    assert.match(await page.locator('#quickPreview').textContent(), /매년 음력 3월 3일 반복/);
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos.some(t => t.title === 'Synthetic birthday'));
+    const bday = (await saved()).todos.find(t => t.title === 'Synthetic birthday');
+    assert.deepEqual([bday.due, bday.repeat, bday.repeatLunar], ['2027-04-09', 'yearly', true]);
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('음력 3월 3일 Synthetic visit');
+    assert.match(await page.locator('#quickPreview').textContent(), /한 번만 만들어요[\s\S]*매년 음력 3월 3일/);
+    await page.locator('#quickOk').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos.some(t => t.title === 'Synthetic visit'));
+    const visit = (await saved()).todos.find(t => t.title === 'Synthetic visit');
+    assert.deepEqual([visit.due, 'repeat' in visit, 'repeatLunar' in visit], ['2027-04-09', false, false]);
+  });
   await scenario('A repeating task is checked per day, shows on its days and home, and never piles up as overdue', {
     ...blank(), settings:{taskTrackingSince:'2026-11-01'},
     todos:[

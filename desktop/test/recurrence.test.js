@@ -287,4 +287,48 @@ const days = (occs) => occs.map((o) => fmtDate(o.start));
   assert.deepStrictEqual(moveOccurrenceKeys(withKeys, { ...withKeys, start:'2027-01-04T10:00', end:'2027-01-04T11:00', repeatNth:undefined }), kept);
 }
 
+// 16) 음력 매년 반복: repeat는 'yearly' 그대로 두고 repeatLunar: true 칸을 더합니다.
+//     음력 월·일은 시작 날짜(양력)를 음력 표로 바꿔 얻고, 해마다 그 음력 날짜의 양력 날짜에 놓습니다.
+{
+  const { moveOccurrenceKeys, repeatLunar } = require('../renderer/recurrence.js');
+  const bday = { id:'l1', start:'2026-04-19', end:'2026-04-19', allDay:true, repeat:'yearly', repeatInterval:1, repeatLunar:true }; // 음력 3월 3일
+  assert.deepStrictEqual(days(occurrencesInRange(bday, new Date(2026,0,1), new Date(2031,0,1))),
+    ['2026-04-19','2027-04-09','2028-03-28','2029-04-16','2030-04-05']);
+  assert.strictEqual(repeatLunar(bday), true);
+  // 칸이 없거나 true가 아니면 예전처럼 양력 같은 날
+  for (const flag of [undefined, false, 'yes', 1]) {
+    assert.strictEqual(repeatLunar({ ...bday, repeatLunar: flag }), false);
+    assert.deepStrictEqual(days(occurrencesInRange({ ...bday, repeatLunar: flag }, new Date(2027,0,1), new Date(2028,0,1))), ['2027-04-19']);
+  }
+  // 매년이 아닌 반복에서는 쓰지 않음
+  assert.strictEqual(repeatLunar({ ...bday, repeat:'monthly' }), false);
+  // 시각·길이·키는 회차마다 같고, 종료일·지운 회차를 지킴
+  const timed = { id:'l2', start:'2026-04-19T18:00', end:'2026-04-19T20:00', repeat:'yearly', repeatLunar:true, repeatUntil:'2029-12-31', exceptions:['2028-03-28'] };
+  const occ = occurrencesInRange(timed, new Date(2026,0,1), new Date(2035,0,1));
+  assert.deepStrictEqual(days(occ), ['2026-04-19','2027-04-09','2029-04-16']);
+  assert.deepStrictEqual([occ[1].start.getHours(), occ[1].end - occ[1].start, occ[1].key], [18, 7200000, 'l2|2027-04-09']);
+  // 2년마다
+  assert.deepStrictEqual(days(occurrencesInRange({ ...bday, repeatInterval:2 }, new Date(2026,0,1), new Date(2031,0,1))), ['2026-04-19','2028-03-28','2030-04-05']);
+  // 음력 30일이 없는 해에는 그 달 29일(사용자 결정 3): 음력 1월 30일 = 2026-03-18
+  assert.deepStrictEqual(days(occurrencesInRange({ ...bday, start:'2026-03-18', end:'2026-03-18' }, new Date(2026,0,1), new Date(2031,0,1))),
+    ['2026-03-18','2027-03-07','2028-02-24','2029-03-14','2030-03-03']);
+  // 윤달 날짜는 다음 해부터 평달의 같은 날(사용자 결정 4): 2025년 윤6월 10일 = 2025-08-03, 2028년은 윤5월이 있는 해
+  assert.deepStrictEqual(days(occurrencesInRange({ ...bday, start:'2025-08-03', end:'2025-08-03' }, new Date(2025,0,1), new Date(2029,0,1))),
+    ['2025-08-03','2026-07-23','2027-07-13','2028-07-31']);
+  // 먼 미래도 바로 계산
+  assert.deepStrictEqual(days(occurrencesInRange({ ...bday, repeatInterval:2 }, new Date(2040,0,1), new Date(2051,0,1))),
+    ['2040-04-13','2042-04-22','2044-03-31','2046-04-08','2048-04-15','2050-03-25']);
+  // 음력 표의 끝(2050-12-31): 음력 11월 5일은 2050년까지, 11월 20일은 2050년 회차가 표 밖이라 2049년까지
+  assert.deepStrictEqual(days(occurrencesInRange({ ...bday, start:'2049-11-29', end:'2049-11-29' }, new Date(2049,0,1), new Date(2060,0,1))), ['2049-11-29','2050-12-18']);
+  assert.deepStrictEqual(days(occurrencesInRange({ ...bday, start:'2049-12-14', end:'2049-12-14' }, new Date(2049,0,1), new Date(2060,0,1))), ['2049-12-14']);
+  // 시작 날짜가 표 밖이면 첫 회만
+  assert.deepStrictEqual(days(occurrencesInRange({ ...bday, start:'1899-06-01', end:'1899-06-01' }, new Date(1899,0,1), new Date(1905,0,1))), ['1899-06-01']);
+  // 시작일을 옮기면 같은 번째 회차로, 음력 표시를 켜고 끄면 그대로
+  const keyed = { ...bday, exceptions:['2027-04-09'], doneOn:{ '2028-03-28': 1 } };
+  assert.deepStrictEqual(moveOccurrenceKeys(keyed, { ...keyed, start:'2026-04-20', end:'2026-04-20' }), // 음력 3월 4일
+    { exceptions:['2027-04-10'], doneOn:{ '2028-03-29': 1 } });
+  const keptL = { exceptions:['2027-04-09'], doneOn:{ '2028-03-28': 1 } };
+  assert.deepStrictEqual(moveOccurrenceKeys(keyed, { ...keyed, start:'2026-04-20', end:'2026-04-20', repeatLunar:undefined }), keptL);
+}
+
 console.log('recurrence tests passed');

@@ -205,4 +205,24 @@ test('A repeat-off event keeps its reminder even if an old skipped-occurrence da
   const f = fixture({data:{events:[event('repeat-off', local(), {exceptions:['2026-11-13']})],settings:{}}});
   f.scheduler.tick(); assert.equal(f.notices.length,1);
 });
+// 음력 매년 반복(repeatLunar)과 N번째 요일(repeatNth)도 같은 반복 계산을 쓰므로, 그 해·그 달의 양력 날짜에 알립니다.
+test('A lunar yearly event reminds on that year\'s solar date, not the same solar day', () => {
+  // 시작 2025-04-19 = 음력 2025년 3월 22일 → 2026년은 음력 3월 22일 = 2026-05-08
+  const lunar = { id:'lunar', title:'Synthetic lunar dinner', start:'2025-04-19T18:00', end:'2025-04-19T19:00', repeat:'yearly', repeatLunar:true, reminder:0 };
+  const f = fixture({ clock: new Date(2026, 4, 8, 18, 0).getTime(), data:{ events:[lunar], settings:{} } });
+  f.scheduler.tick(); assert.equal(f.notices.length, 1); assert.equal(f.notices[0].notice.alertAt.getTime(), new Date(2026, 4, 8, 18, 0).getTime());
+  const solarDay = fixture({ clock: new Date(2026, 3, 19, 18, 0).getTime(), data:{ events:[lunar], settings:{} } });
+  solarDay.scheduler.tick(); assert.equal(solarDay.notices.length, 0, 'no reminder on the same solar day');
+  // 종일 음력 일정은 그 날 오전 9시
+  const allDayLunar = { ...lunar, id:'lunar-all', allDay:true, start:'2025-04-19', end:'2025-04-19' };
+  const morning = fixture({ clock: new Date(2026, 4, 8, 9, 0).getTime(), data:{ events:[allDayLunar], settings:{} } });
+  morning.scheduler.tick(); assert.equal(morning.notices.length, 1);
+});
+test('An Nth weekday event reminds on that month\'s Nth weekday', () => {
+  const nth = { id:'nth', title:'Synthetic first Monday', start:'2026-12-07T10:00', end:'2026-12-07T11:00', repeat:'monthly', repeatNth:1, reminder:0 };
+  const f = fixture({ clock: new Date(2027, 0, 4, 10, 0).getTime(), data:{ events:[nth], settings:{} } });
+  f.scheduler.tick(); assert.equal(f.notices.length, 1);
+  const seventh = fixture({ clock: new Date(2027, 0, 7, 10, 0).getTime(), data:{ events:[nth], settings:{} } });
+  seventh.scheduler.tick(); assert.equal(seventh.notices.length, 0, 'no reminder on the 7th');
+});
 console.log(`${passed} offline reminder checks passed`);
