@@ -510,9 +510,9 @@ t('20일 장보기', { kind: 'todo', date: '2026-11-20', title: '장보기' });
 
 // ==== 0.1.8 빠른 추가 (기준 시각 2026-12-04 금 21:00). 0.1.7 실사용에서 찾은 문제
 const NOW2 = new Date(2026, 11, 4, 21, 0);
-const p2 = (input) => parse(input, NOW2, cats);
-const t2 = (input, exp) => {
-  const r = p2(input);
+const p2 = (input, opts) => parse(input, NOW2, cats, opts);
+const t2 = (input, exp, opts) => {
+  const r = p2(input, opts);
   assert.ok(!r.invalid, `"${input}" 막지 않아야 함: ${r.error}`);
   for (const [k, v] of Object.entries(exp)) assert.deepStrictEqual(r[k], v, `"${input}" → ${k}: ${JSON.stringify(r[k])} (기대 ${JSON.stringify(v)})`);
   n++; console.log('PASS ' + input);
@@ -577,8 +577,10 @@ t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', wa
   t2('월~금마다 9시 출근', commute);
   t2('격주 월~수 스터디', { kind: 'todo', title: '스터디', date: '2026-12-07', repeat: 'weekly', repeatInterval: 2, repeatWeekdays: [1, 2, 3] });
   t2('화~목 7시 수영', { kind: 'event', title: '수영', start: '2026-12-08T07:00', repeat: 'weekly', repeatWeekdays: [2, 3, 4] });
-  t2('금~월 밤 10시 야간 근무', { kind: 'event', title: '야간 근무', start: '2026-12-04T22:00', repeat: 'weekly', repeatWeekdays: [0, 1, 5, 6] }); // 주를 넘는 범위
-  t2('토~일 등산', { kind: 'todo', title: '등산', date: '2026-12-05', repeat: 'weekly', repeatWeekdays: [0, 6] });
+  // 0.1.9: 토·일이 든 범위는 기본이 다가오는 한 번(1-1). 미리보기에서 "매주"를 고르면 0.1.8과 같은 매주 반복
+  t2('금~월 밤 10시 야간 근무', { kind: 'event', title: '야간 근무', start: '2026-12-04T22:00', repeat: 'weekly', repeatWeekdays: [0, 1, 5, 6] }, { dayRange: { text: '금~월', mode: 'weekly' } }); // 주를 넘는 범위
+  t2('토~일 등산', { kind: 'todo', title: '등산', date: '2026-12-05', repeat: 'weekly', repeatWeekdays: [0, 6] }, { dayRange: { text: '토~일', mode: 'weekly' } });
+  t2('금~월 밤 10시 야간 근무', { kind: 'event', start: '2026-12-04T22:00', repeat: 'daily', repeatUntil: '2026-12-07', repeatWeekdays: undefined }); // 기본값(한 번): 12/4(금)~12/7(월) 매일
   t2('12월 31일까지 월~금 9시 출근', { kind: 'event', start: '2026-12-04T09:00', repeat: 'weekly', repeatWeekdays: WEEKDAYS, repeatUntil: '2026-12-31', title: '출근' });
   t2('12월 7일부터 월~금 9시 출근', { kind: 'event', start: '2026-12-07T09:00', repeat: 'weekly', repeatWeekdays: WEEKDAYS, title: '출근' });
   // 주를 붙이면 그 기간만(지금과 같음)
@@ -596,7 +598,7 @@ t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', wa
   t2('월요일부터 금요일까지 9시 출근', { notice: notice('월~금', '은') });
   t2('월~금 영어 공부', { kind: 'todo', notice: notice('월~금', '은') });
   t2('월~수 운동', { notice: notice('월~수', '는') });        // 받침 없는 끝 글자는 "는"
-  t2('토~일 등산', { notice: notice('토~일', '은') });
+  t2('토~일 등산', { notice: notice('토~일', '은') }, { dayRange: { text: '토~일', mode: 'weekly' } }); // 0.1.9: 매주를 골랐을 때
   for (const s of ['매주 월~금 9시 출근', '월~금마다 9시 출근', '격주 월~수 스터디', '평일마다 9시 출근', '다음 주 월~금 9시 출근', '다음 주 월~금 출장', '이번 주 월~수 출장', '매일 7시 기상'])
     t2(s, { notice: undefined });
 }
@@ -703,5 +705,48 @@ const t3 = (input, exp, opts, now) => {
   // 주를 넘지 않는 범위는 지금과 같음
   t3('다음 주 월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', repeat: 'none' });
   t3('다음 주 월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', repeat: 'none' }, { weekStart: 1 });
+}
+// ---- 1-1. 주 없이 쓴 요일 범위에 토·일이 들어가면 다가오는 한 번("주말"과 같은 규칙). 시작 요일이 오늘이면 오늘부터,
+//      아니면 그 뒤 첫 날부터. 평일끼리 범위는 지금처럼 매주 반복(0.1.8에서는 토~일도 매주 반복이었음)
+{
+  const ONCE = (range, topic) => `“${range}”${topic} 다가오는 한 번으로 만들어요. 매주 반복이면 “매주 ${range} …”처럼 써 주세요.`;
+  const WEEKLY = (range, topic) => `“${range}”${topic} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${range} …”, “다음 주 ${range} …”처럼 주를 붙여 주세요.`;
+  const camp = { kind: 'event', allDay: true, start: '2026-12-05', end: '2026-12-06', repeat: 'none', repeatWeekdays: undefined, title: '캠핑' };
+  t3('토요일부터 일요일까지 캠핑', { ...camp, notice: ONCE('토~일', '은'), dayRange: { text: '토~일', mode: 'once' } });
+  t3('토~일 캠핑', camp);
+  t3('토~일에 캠핑', camp);
+  t3('주말 캠핑', { kind: 'event', allDay: true, start: '2026-12-05', end: '2026-12-06', repeat: 'none', title: '캠핑' }); // 같은 날짜
+  t3('금~일 여행', { kind: 'event', allDay: true, start: '2026-12-11', end: '2026-12-13', repeat: 'none', title: '여행', notice: ONCE('금~일', '은') });
+  t3('금요일부터 일요일까지 여행', { start: '2026-12-11', end: '2026-12-13', repeat: 'none' });
+  t3('일~화 출장', { start: '2026-12-06', end: '2026-12-08', repeat: 'none', title: '출장' });
+  t3('금~월 야간 근무', { start: '2026-12-11', end: '2026-12-14', repeat: 'none' }); // 주를 넘는 범위도 한 번
+  t3('토~일 등산', { kind: 'event', allDay: true, start: '2026-12-05', end: '2026-12-06', repeat: 'none' }); // 시각이 없으면 기간 종일 일정
+  // 시각이 있으면 "이번 주 토~일 10시 등산"처럼 기간 안에 매일 그 시각(0.1.8 기간 + 시각 규칙)
+  t3('토~일 10시 등산', { kind: 'event', title: '등산', start: '2026-12-05T10:00', repeat: 'daily', repeatUntil: '2026-12-06', notice: ONCE('토~일', '은') });
+  // 일요일(12/6)에 쓰면: 시작 요일이 오늘이 아니므로 다음 토요일부터, 시작 요일이 오늘이면 오늘부터
+  const SUNDAY = new Date(2026, 11, 6, 9, 0);
+  t3('토~일 캠핑', { start: '2026-12-12', end: '2026-12-13', repeat: 'none' }, {}, SUNDAY);
+  t3('일~월 캠핑', { start: '2026-12-06', end: '2026-12-07', repeat: 'none' }, {}, SUNDAY);
+  // "매주"·"마다"·"격주"를 직접 쓰면 지금처럼 매주 반복(선택 버튼 없음)
+  t3('매주 토~일 등산', { kind: 'todo', repeat: 'weekly', repeatWeekdays: [0, 6], date: '2026-12-05', notice: undefined, dayRange: undefined });
+  t3('토~일마다 등산', { repeat: 'weekly', repeatWeekdays: [0, 6], notice: undefined, dayRange: undefined });
+  t3('격주 금~일 캠핑', { repeat: 'weekly', repeatInterval: 2, repeatWeekdays: [0, 5, 6], dayRange: undefined });
+  // 평일끼리 범위는 지금처럼 매주 반복과 안내
+  t3('월~금 9시 출근', { kind: 'event', start: '2026-12-07T09:00', repeat: 'weekly', repeatWeekdays: [1, 2, 3, 4, 5], notice: WEEKLY('월~금', '은'), dayRange: { text: '월~금', mode: 'weekly' } });
+  t3('월~수 운동', { kind: 'todo', repeat: 'weekly', repeatWeekdays: [1, 2, 3], notice: WEEKLY('월~수', '는') });
+  // 다른 날짜가 같이 있으면 반복 기간이므로 선택 없이 지금처럼 매주(평일 범위와 같은 규칙)
+  t3('12월 31일까지 토~일 등산', { repeat: 'weekly', repeatWeekdays: [0, 6], repeatUntil: '2026-12-31', dayRange: undefined });
+  t3('12월 31일까지 월~금 9시 출근', { repeat: 'weekly', repeatUntil: '2026-12-31', dayRange: undefined });
+  // 선택(미리보기의 "매주 / 이번 한 번" 버튼): 범위 글자가 같을 때만 따름
+  const weekly = { dayRange: { text: '토~일', mode: 'weekly' } };
+  t3('토~일 등산', { kind: 'todo', title: '등산', date: '2026-12-05', repeat: 'weekly', repeatWeekdays: [0, 6], notice: WEEKLY('토~일', '은'), dayRange: { text: '토~일', mode: 'weekly' } }, weekly);
+  t3('토요일부터 일요일까지 캠핑', { repeat: 'weekly', repeatWeekdays: [0, 6] }, weekly); // 같은 범위를 다르게 써도 같음
+  t3('금~일 여행', { repeat: 'none', start: '2026-12-11' }, weekly); // 다른 범위면 기본값
+  t3('월~금 9시 출근', { kind: 'event', title: '출근', start: '2026-12-07T09:00', repeat: 'daily', repeatUntil: '2026-12-11', repeatWeekdays: undefined,
+    notice: ONCE('월~금', '은'), dayRange: { text: '월~금', mode: 'once' } }, { dayRange: { text: '월~금', mode: 'once' } });
+  t3('월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', repeat: 'none' }, { dayRange: { text: '월~금', mode: 'once' } });
+  t3('토~일 등산', { repeat: 'none' }, { dayRange: { text: '토~일', mode: '아무거나' } }); // 모르는 값은 무시
+  // 선택 버튼은 주 없이 쓴 범위에만
+  for (const s of ['이번 주 토~일 캠핑', '주말 캠핑', '3시 회의', '평일마다 9시 출근', '매일 7시 기상']) t3(s, { dayRange: undefined });
 }
 console.log(`\n${n} passed`);

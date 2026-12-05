@@ -159,14 +159,17 @@
     };
     // 주를 붙이지 않은 요일 범위(월~금)는 그 요일들의 매주 반복입니다(0.1.8 결정, "매일"이 같이 있어도 같음).
     // 금~월처럼 주를 넘는 범위는 금·토·일·월입니다. "다음 주 월~금"처럼 주를 붙인 범위는 위에서 기간으로 바꿨습니다.
+    // 토·일이 들어간 범위(토~일, 금~일)는 아래 날짜를 읽은 뒤 다가오는 한 번으로 바꿉니다(0.1.9).
     let dayRange = false;
-    let bareRange = null; // "매주"·"마다" 없이 쓴 요일 범위(월~금): 매주 반복으로 만든다는 것을 미리보기에서 알려 줍니다
+    let bareRange = null; // "매주"·"마다" 없이 쓴 요일 범위 { text: '월~금', from: 요일 번호, days: 날 수 }
     rest = rest.replace(new RegExp(`(^|\\s)(${D})~(${D})(\\s*마다)?(?=\\s|$|에)`, 'g'), (all, pre, a, b, every, offset, str) => {
       dayRange = true;
-      if (!every && !bareRange && !new RegExp(`${WEEK_EVERY}\\s*$`).test(str.slice(0, offset + pre.length))) bareRange = `${a}~${b}`;
-      if (a === b) return `${pre}${a}요일마다`;
       let days = a;
       for (let i = DOW.indexOf(a); DOW[i] !== b; ) { i = (i + 1) % 7; days += DOW[i]; }
+      if (!every && !bareRange && !new RegExp(`${WEEK_EVERY}\\s*$`).test(str.slice(0, offset + pre.length))) {
+        bareRange = { text: `${a}~${b}`, from: DOW.indexOf(a), days: days.length, weekend: /[토일]/.test(days) };
+      }
+      if (a === b) return `${pre}${a}요일마다`;
       return `${pre}${days}마다`;
     });
     let multiRepeat = null;
@@ -544,6 +547,24 @@
     let rangeEnd = null; // 반복 없는 여러 날 일정의 마지막 날
     const first = readDate();
     const second = first && first.mark ? readDate() : null;
+    // ---- 주 없이 쓴 요일 범위: 매주 반복인지 다가오는 한 번인지(0.1.9). 토·일이 들어가면 기본은 한 번("주말"과 같은 규칙),
+    // 평일끼리는 기본이 매주입니다. 미리보기의 "매주 / 이번 한 번" 버튼으로 고른 값(options.dayRange)이 같은 범위면 그 값을 따릅니다.
+    // 다른 날짜("12월 31일까지 …")나 기간 길이가 같이 있으면 반복 기간이라 고르지 않고 매주입니다.
+    if (bareRange && !first && span == null && out.repeat === 'weekly' && !out.invalid) {
+      const pick = options && options.dayRange;
+      const chosen = pick && pick.text === bareRange.text && (pick.mode === 'once' || pick.mode === 'weekly') ? pick.mode : null;
+      bareRange.mode = chosen || (bareRange.weekend ? 'once' : 'weekly');
+      out.dayRange = { text: bareRange.text, mode: bareRange.mode };
+      if (bareRange.mode === 'once') {
+        // 시작 요일이 오늘이면 오늘부터, 아니면 그 뒤 첫 날부터 범위의 날 수만큼. 시각이 있으면 아래 기간 + 시각 규칙을 따릅니다.
+        date = nextDow(bareRange.from, today);
+        if (bareRange.days > 1) rangeEnd = addDays(date, bareRange.days - 1);
+        out.repeat = 'none';
+        out.repeatInterval = 1;
+        repeatDays = null;
+        repeatDow = null;
+      }
+    }
     if (span != null && (second || (first && first.mark === '까지'))) {
       invalid('기간 길이는 “12월 3일부터 3박 4일”처럼 시작 날짜와 함께 입력해 주세요.');
     }
@@ -665,10 +686,11 @@
       if (periodSpan) out.periodStart = key(date); // 일정으로 바꾸면 이 날부터 마감일까지 종일 일정
       if (until) out.repeatUntil = key(until);
     }
-    // 주 없이 쓴 "월~금"은 매주 반복인지 한 주만인지 헷갈리므로, 매주 반복으로 만든다는 것과 한 주만 하는 법을 알려 줍니다.
-    if (bareRange && out.repeat === 'weekly') {
-      const topic = (bareRange.charCodeAt(bareRange.length - 1) - 0xac00) % 28 ? '은' : '는';
-      out.notice = `“${bareRange}”${topic} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${bareRange} …”, “다음 주 ${bareRange} …”처럼 주를 붙여 주세요.`;
+    // 주 없이 쓴 "월~금"은 매주 반복인지 한 주만인지 헷갈리므로, 어느 쪽으로 만드는지와 다른 쪽으로 쓰는 법을 알려 줍니다.
+    if (bareRange && (out.repeat === 'weekly' || bareRange.mode === 'once')) {
+      const range = bareRange.text;
+      if (bareRange.mode === 'once') out.notice = `“${range}”${topic(range)} 다가오는 한 번으로 만들어요. 매주 반복이면 “매주 ${range} …”처럼 써 주세요.`;
+      else out.notice = `“${range}”${topic(range)} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${range} …”, “다음 주 ${range} …”처럼 주를 붙여 주세요.`;
     }
     // 반복 종료일까지 회차가 하나뿐이면 날짜를 잘못 읽었을 수 있어 미리보기에서 알립니다(막지는 않음).
     if (out.repeat !== 'none' && out.repeatUntil && Recurrence) {
