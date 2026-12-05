@@ -69,6 +69,13 @@
     (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   // 한국 공휴일(설정에서 끌 수 있어요). 없으면 null.
   const holiday = (day) => (data.settings.holidays !== false && window.Holidays ? window.Holidays.info(fmtDate(day)) : null);
+  // 음력 표시(설정, 기본 끔): 날짜 옆에 작게 "3.15", 윤달은 "윤3.15". 음력 표(1900~2050년) 밖이면 표시하지 않아요.
+  function lunarTag(day) {
+    if (data.settings.lunarDisplay !== true || !window.Lunar) return null;
+    const l = window.Lunar.toLunar(fmtDate(day));
+    if (!l) return null;
+    return h('span', { class: 'lunar-day', text: window.Lunar.label(fmtDate(day)), title: `음력 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일` });
+  }
   const weekStart = () => Number(data.settings.weekStart) === 1 ? 1 : 0;
   const shortDate = (s) => { const [, m, d] = s.split('-'); return `${+m}/${+d}`; };
 
@@ -800,7 +807,8 @@
         onclick: () => openEventDialog(null, { date: day }),
       }, h('div', { class: 'cell-top' },
         h('div', { class: 'num' + wk + (hol ? ' hol' : ''), text: String(day.getDate()) }),
-        hol ? h('span', { class: 'hol-name' + (hol.sub ? ' sub' : ''), text: hol.name, title: hol.name }) : null), shown);
+        hol ? h('span', { class: 'hol-name' + (hol.sub ? ' sub' : ''), text: hol.name, title: hol.name }) : null,
+        lunarTag(day)), shown);
 
       makeDropDay(cell, day);
       if (rest > 0) {
@@ -860,7 +868,8 @@
       },
       h('span', { class: 'dow', text: DOW[d.getDay()] }),
       h('span', { class: 'dnum' + (hol ? ' hol' : ''), text: String(d.getDate()) }),
-      hol ? h('span', { class: 'hol-name' + (hol.sub ? ' sub' : ''), text: hol.name, title: hol.name }) : null));
+      hol ? h('span', { class: 'hol-name' + (hol.sub ? ' sub' : ''), text: hol.name, title: hol.name }) : null,
+      lunarTag(d)));
     }
 
     const allday = h('div', { class: 'tg-allday' }, h('div', { class: 'tg-label', text: '종일' }));
@@ -2851,6 +2860,11 @@
       save();
       render();
     });
+    $('#set-lunar').addEventListener('change', (e) => {
+      data.settings.lunarDisplay = e.target.checked;
+      save();
+      render();
+    });
     $('#set-notify').addEventListener('change', (e) => {
       data.settings.notifications = e.target.checked;
       save();
@@ -3337,6 +3351,7 @@
         h('button', { type: 'button', class: 'btn', 'aria-label': `${catName(c)} 편집·삭제`, onclick: () => openCatEdit(c.id) }, '편집·삭제'))));
     $('#set-weekStart').value = String(weekStart());
     $('#set-holidays').checked = data.settings.holidays !== false;
+    $('#set-lunar').checked = data.settings.lunarDisplay === true;
     $('#set-notify').checked = data.settings.notifications !== false;
     $('#set-notify-note').textContent = window.storage
       ? '인터넷 없이도 일정 알림이 떠요. 앱이나 트레이가 실행 중이어야 해요.'

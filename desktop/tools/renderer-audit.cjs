@@ -608,6 +608,48 @@ async function scenario(name, fixture, run, native = false) {
     const visit = (await saved()).todos.find(t => t.title === 'Synthetic visit');
     assert.deepEqual([visit.due, 'repeat' in visit, 'repeatLunar' in visit], ['2027-04-09', false, false]);
   });
+  await scenario('Lunar dates show small beside calendar dates only after turning them on', {...blank(), settings:{taskTrackingSince:'2099-01-01'}}, async page => {
+    await page.clock.setFixedTime(new Date('2026-12-05T09:00:00+09:00'));
+    await page.locator('[data-nav="calendar"]').click();
+    await page.locator('#dp-year').selectOption('2026'); await page.locator('#dp-month').selectOption('11');
+    assert.equal(await page.locator('.lunar-day').count(), 0, 'Lunar dates shown by default');
+    await page.locator('[data-nav="settings"]').click();
+    assert.equal(await page.locator('#set-lunar').isChecked(), false, 'Lunar display must be off by default');
+    assert.match(await page.locator('#set-lunar').locator('xpath=..').textContent(), /음력 표시/);
+    await page.locator('#set-lunar').check();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).settings.lunarDisplay === true);
+    await page.locator('[data-nav="calendar"]').click();
+    const lunarOf = date => page.locator(`.cell[data-date="${date}"] .lunar-day`);
+    assert.equal(await lunarOf('2026-12-05').textContent(), '10.27');
+    assert.equal(await lunarOf('2026-12-09').textContent(), '11.1');
+    assert.equal(await lunarOf('2026-12-09').getAttribute('title'), '음력 11월 1일');
+    assert.equal(await page.locator('.cell .lunar-day').count(), 42, 'Every date shows its lunar date');
+    // 날짜 숫자·공휴일 이름과 겹치지 않음(성탄절 칸 포함)
+    for (const date of ['2026-12-05', '2026-12-25']) {
+      const num = await page.locator(`.cell[data-date="${date}"] .num`).boundingBox();
+      const lunar = await lunarOf(date).boundingBox();
+      assert(num.x + num.width <= lunar.x + 0.5 || lunar.x + lunar.width <= num.x + 0.5, 'Lunar date overlaps the day number: ' + date);
+      const hol = page.locator(`.cell[data-date="${date}"] .hol-name`);
+      if (await hol.count()) {
+        const hb = await hol.boundingBox();
+        assert(hb.x + hb.width <= lunar.x + 0.5 || lunar.x + lunar.width <= hb.x + 0.5, 'Lunar date overlaps the holiday name');
+      }
+    }
+    // 주 보기 머리글에도 표시
+    await page.locator('[data-view="week"]').click();
+    assert.equal(await page.locator('.tg-dayhead .lunar-day').count(), 7);
+    // 좁은 화면(월 보기가 점으로 바뀌는 760px 이하)에서는 숨김
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.locator('[data-view="month"]').click();
+    assert.equal(await page.locator('.lunar-day:visible').count(), 0, 'Lunar dates shown on a narrow screen');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // 다시 끄면 사라짐
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('#set-lunar').uncheck();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).settings.lunarDisplay === false);
+    await page.locator('[data-nav="calendar"]').click();
+    assert.equal(await page.locator('.lunar-day').count(), 0);
+  });
   await scenario('A repeating task is checked per day, shows on its days and home, and never piles up as overdue', {
     ...blank(), settings:{taskTrackingSince:'2026-11-01'},
     todos:[
