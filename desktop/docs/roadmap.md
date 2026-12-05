@@ -26,7 +26,7 @@
 | 순서 | 항목 | 지금 상태 | 계획 문서 |
 | --- | --- | --- | --- |
 | 1 | 0.1.8 마무리 | 구현과 검사 완료. 배포 승인 대기 | 브랜치 `fix/quickadd-weekday-range`의 `desktop/docs/v0.1.8-candidate.md` |
-| 2 | 음력과 N번째 요일 | 작업 계획 확인 대기 | 계획 확인 뒤 새 문서 |
+| 2 | 음력과 N번째 요일 | 작업 계획 확인 대기 | [lunar-nth-plan.md](lunar-nth-plan.md) |
 | 3 | 구글 일정 읽기(.ics, 읽기 전용) | 시작 전 | 2번 뒤 작업 계획 |
 | 4 | 휴대폰 웹앱 | 시작 전 | [mobile-plan.md](mobile-plan.md) |
 | 5 | Microsoft Store 배포 | 시작 전. 2~4번과 같이 진행 가능 | [store-plan.md](store-plan.md) |
