@@ -1,5 +1,6 @@
 // 빠른 입력: "내일 오후 3시 치과 1시간 #업무" 같은 한 줄을 일정/할 일로 바꿉니다.
-// parse(text, now, categories, { weekStart: 0(일)|1(월) }) → { kind: 'event'|'todo', title, date, allDay, timeType, start, end,
+// parse(text, now, categories, { weekStart: 0(일)|1(월), dayRange?: { text: '토~일', mode: 'weekly'|'once' } })
+//   → { kind: 'event'|'todo', title, date, allDay, timeType, start, end,
 //   repeat, repeatInterval, repeatUntil, repeatWeekdays?, repeatLastDay?, categoryId, priority, empty, warning? }
 //   event: timeType=point(시각만, start=end) | range(기간) | allDay(종일, start=date, end=마지막 날)
 //   repeat: 'none'|'daily'|'weekly'|'monthly'|'yearly' ("매일 7시", "매주 월요일", "오늘부터 1월 1일까지 매일")
@@ -8,7 +9,10 @@
 //           시각이 있는 반복은 일정, 시각 없는 반복은 반복 할 일(date = 첫 회차)입니다. "일정:"을 붙이면 종일 반복 일정.
 //   todo : date(마감일, 없으면 null. 반복 할 일이면 첫 회차)
 //   warning: 날짜처럼 보이지만 읽지 못해 제목에 남은 말(막지는 않고 미리보기에서 알림)
-//   notice: 읽은 대로 만들지만 헷갈릴 수 있어 미리보기에서 알려 주는 안내(주 없이 쓴 "월~금" = 매주 반복)
+//   notice: 읽은 대로 만들지만 헷갈릴 수 있어 미리보기에서 알려 주는 안내(주 없이 쓴 "월~금" = 매주 반복,
+//           "토~일" = 다가오는 한 번, 이미 지난 시각 = 내일)
+//   dayRange: 주 없이 쓴 요일 범위를 어떻게 읽었는지 { text, mode }. 미리보기의 "매주 / 이번 한 번" 버튼이 쓰고,
+//             고른 값을 options.dayRange로 다시 넘기면 같은 범위일 때 그대로 따릅니다. notice·warning·dayRange는 저장하지 않습니다.
 (function (root) {
   // 공휴일 이름(크리스마스·설날·추석…)은 앱의 공휴일 표(holidays.js)로 읽습니다. 화면에서는 holidays.js가 먼저 로드돼요.
   const Holidays = typeof module !== 'undefined' && module.exports ? require('./holidays.js') : root.Holidays;
