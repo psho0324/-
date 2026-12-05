@@ -12,7 +12,7 @@ window.WORKSPACE_CONFIG = {
     calendar: {
       ready: true,
       downloadPlatform: 'windows',
-      downloadVersion: '0.1.7',
+      downloadVersion: '0.1.8',
       downloadRequirements: 'Windows 10/11 · 64비트',
       unsigned: true
     }

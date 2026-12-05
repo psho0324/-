@@ -712,6 +712,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 .quick-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 30px; padding: 8px 10px; border-radius: 8px; background: var(--panel); font-size: 13px; }
 .qk { padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--accent-text); background: var(--accent); }
 .qk.todo { background: #f59e0b; color: #1f2328; }
+.qk-notice { flex-basis: 100%; font-size: 12px; color: var(--accent); }
+/* 빠른 추가 설명서: 평소에는 접혀 있고, 펼치면 항목 이름과 예시를 두 칸으로 나란히 보여 줍니다. */
+.quick-guide { font-size: 12px; color: var(--muted); }
+.quick-guide summary { cursor: pointer; width: max-content; }
+.quick-guide dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 6px; }
+.quick-guide dt { font-weight: 600; }
+.quick-guide dd { margin: 0; color: var(--text); }
+.quick-guide p { margin: 0; }
 .qk-warning { flex-basis: 100%; font-size: 12px; color: var(--danger); }
 
 /* ☰ 버튼은 좁은 화면에서만 */

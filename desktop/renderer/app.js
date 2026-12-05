@@ -1777,6 +1777,7 @@
     if (r.empty) { box.append(h('span', { class: 'muted', text: '내용을 입력하면 어떻게 만들어질지 여기에 보여 드려요.' })); return; }
     const d = describeQuick(r);
     box.append(h('span', { class: 'qk ' + r.kind, text: d.kindLabel }), h('b', { text: r.title }), h('span', { class: 'muted', text: d.text }));
+    if (r.notice) box.append(h('span', { class: 'qk-notice', text: r.notice })); // 읽은 대로 만들지만 헷갈릴 수 있는 것 안내
     if (r.warning) box.append(h('span', { class: 'qk-warning', text: r.warning }));
   }
 
@@ -1784,6 +1785,7 @@
     if (quickDlg.open) return;
     state.quickKind = 'auto';
     $('#quickInput').value = '';
+    $('#quickGuide').open = false; // 설명서는 읽고 싶을 때만 펼치고, 창을 열 때마다 접어 둡니다
     renderQuickPreview();
     markDraftProfile(quickDlg);
     quickDlg.showModal();

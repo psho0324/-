@@ -169,7 +169,8 @@ const blocked = (input, says) => {
   assert.ok((r.error || '').includes(says), `"${input}" 안내: ${r.error} (기대 포함: ${says})`);
   n++; console.log('PASS (막음) ' + input);
 };
-blocked('12월 2일부터 1월 1일까지 7시 기상', '매일');       // 기간+시각인데 반복이 없으면 무엇을 원하는지 물음
+// 0.1.8: 기간+시각 하나는 기간 안에 매일 그 시각(12/4까지는 "매일"을 넣으라고 막았음)
+t('12월 2일부터 1월 1일까지 7시 기상', { kind: 'event', title: '기상', start: '2026-12-02T07:00', repeat: 'daily', repeatUntil: '2027-01-01' });
 blocked('평일 7시 기상', '평일마다'); // "평일"만으로는 반복인지 몰라 막고 "평일마다"를 알려 줌
 blocked('오늘부터 어제까지 매일 기상', '끝 날짜');
 blocked('매일 매주 회의', '반복은 하나');
@@ -229,9 +230,9 @@ t('일주일마다 청소', { repeat: 'weekly', repeatInterval: 1, title: '청�
 t('달마다 25일 정산', { date: '2026-11-25', repeat: 'monthly', title: '정산' });
 t('두 달마다 이발', { repeat: 'monthly', repeatInterval: 2, title: '이발' });
 t('해마다 3월 5일 건강검진', { date: '2027-03-05', repeat: 'yearly', title: '건강검진' });
-// 주를 붙이지 않은 요일 범위는 반복인지 기간인지 몰라 막습니다(여러 요일 반복은 아래 12/4 결정 3 참고)
-blocked('월~금 9시 출근', '여러 요일');
-blocked('월요일~금요일 출근', '여러 요일');
+// 0.1.8: 주를 붙이지 않은 요일 범위는 그 요일들의 매주 반복(12/4에는 반복인지 기간인지 몰라 막았음. 아래 0.1.8 절 참고)
+t('월~금 9시 출근', { kind: 'event', title: '출근', start: '2026-11-04T09:00', repeat: 'weekly' });
+t('월요일~금요일 출근', { kind: 'todo', title: '출근', date: '2026-11-04', repeat: 'weekly' });
 t('매주 월요일 일 정리', { date: '2026-11-09', repeat: 'weekly', title: '일 정리' }); // 요일 뒤의 "일"은 요일이 아님
 // 읽지 못한 날짜 말은 경고
 unread('다음달까지 보고서', '다음달', { kind: 'todo' });
@@ -260,7 +261,7 @@ t('주말농장 견학', { kind: 'todo', title: '주말농장 견학', date: nul
 // 주를 지정한 요일 범위는 기간
 t('다음 주 월~수 출장', { kind: 'event', allDay: true, title: '출장', start: '2026-11-09', end: '2026-11-11' });
 t('이번주 목~금 휴가', { start: '2026-11-05', end: '2026-11-06', title: '휴가' });
-blocked('월~금 출근', '여러 요일'); // 주를 안 붙이면 반복인지 기간인지 몰라 그대로 막음
+t('월~금 출근', { kind: 'todo', title: '출근', date: '2026-11-04', repeat: 'weekly' }); // 0.1.8: 주를 안 붙이면 매주 반복(12/4에는 막았음)
 // 달 마지막 날·연말
 t('말일까지 보고서', { kind: 'todo', date: '2026-11-30', title: '보고서' });
 t('월말 정산', { kind: 'todo', date: '2026-11-30', periodStart: '2026-11-21', start: null, title: '정산' }); // 12/4 결정 (d): 월말 = 21일~말일, 통합 R6: 지정 없으면 말일 마감 할 일
@@ -373,7 +374,7 @@ t('이틀간 워크숍', { kind: 'event', allDay: true, start: '2026-11-04', end
 t('다음주 월요일부터 사흘 동안 출장', { start: '2026-11-09', end: '2026-11-11', title: '출장' });
 t('할 일: 내일부터 3일간 보고서 작성', { kind: 'todo', date: '2026-11-07', title: '보고서 작성' });
 t('오늘부터 30일간 매일 7시 운동', { kind: 'event', repeat: 'daily', start: '2026-11-04T07:00', repeatUntil: '2026-12-03', title: '운동' });
-blocked('내일부터 3일간 9시 회의', '매일');          // 기간+시각은 지금처럼 무엇을 원하는지 물음
+t('내일부터 3일간 9시 회의', { kind: 'event', title: '회의', start: '2026-11-05T09:00', repeat: 'daily', repeatUntil: '2026-11-07' }); // 0.1.8: 기간+시각은 기간 안에 매일(12/4까지는 막았음)
 blocked('12월 5일까지 3일간 교육', '시작 날짜');      // 끝 날짜와 길이를 함께 쓰면 막음
 blocked('0일간 휴가', '1~366일');
 t('3일 뒤 회의', { kind: 'todo', date: '2026-11-07', title: '회의' });   // "뒤"는 날짜 그대로
@@ -424,7 +425,7 @@ t('연말까지 정리', { kind: 'todo', date: '2026-12-31', title: '정리' });
 t('말 타기 체험', { kind: 'todo', title: '말 타기 체험', date: null, warning: undefined }); // 달 없이 "말"만 있으면 그대로
 // ---- 12/4 결정 (e) 바꾸지 않는 규칙
 t('다음주까지 보고서', { kind: 'todo', date: '2026-11-11', title: '보고서' });       // 다음 주 같은 요일(사용자가 더 알아본 뒤 결정)
-blocked('월~금 출근', '여러 요일');                                                   // 주 없는 요일 범위는 막음
+t('월~금 출근', { kind: 'todo', title: '출근', repeat: 'weekly' });                   // 0.1.8에서 바꿈: 주 없는 요일 범위는 매주 반복(12/4에는 막음)
 blocked('이번 주말 3시 등산', '요일');                                                // 주말 + 시각은 막음
 t('오늘 자정까지 신청', { kind: 'todo', date: '2026-11-04', start: null, title: '자정까지 신청' }); // 자정까지는 그날 할 일
 unread('내일부터 휴가', '부터', { kind: 'todo', date: '2026-11-05', title: '휴가' });  // 부터만 있으면 그날 할 일 + 경고
@@ -482,9 +483,9 @@ tr('오늘부터 12월 31일까지 평일마다 7시 기상', { start: '2026-11-
 tr('다음주부터 매주 월수금 운동', { kind: 'todo', date: '2026-11-11', repeatWeekdays: [1, 3, 5], title: '운동' });
 tr('매주 월요일 9시 회의', { start: '2026-11-09T09:00', repeat: 'weekly', repeatWeekdays: undefined }); // 한 요일은 예전 매주 반복 그대로(새 칸 없음)
 blocked('매주 월수금 매일 운동', '반복은 하나');
-// 주를 붙이지 않은 월~금, "평일"만 쓴 경우는 막고 "평일마다"로 쓰는 법을 알려 줌
-blocked('월~금 9시 출근', '평일마다');
-blocked('월요일~금요일 출근', '평일마다');
+// "평일"만 쓴 경우는 막고 "평일마다"로 쓰는 법을 알려 줌. 주를 붙이지 않은 월~금은 0.1.8부터 평일 매주 반복(12/4에는 막았음)
+tr('월~금 9시 출근', { kind: 'event', title: '출근', start: '2026-11-04T09:00', repeat: 'weekly', repeatWeekdays: [1, 2, 3, 4, 5] });
+tr('월요일~금요일 출근', { kind: 'todo', title: '출근', date: '2026-11-04', repeat: 'weekly', repeatWeekdays: [1, 2, 3, 4, 5] });
 blocked('주중 7시 기상', '평일마다');
 // 매달 말일: monthly + repeatLastDay (31일 반복으로 흉내 내지 않음 → 30일까지인 이번 달도 첫 회가 11/30)
 tr('매달 말일 카드값', { kind: 'todo', title: '카드값', date: '2026-11-30', repeat: 'monthly', repeatLastDay: true });
@@ -506,4 +507,177 @@ t('15일 1커밋 정리', { kind: 'todo', title: '15일 1커밋 정리', date: n
 t('20일 3시 치과', { kind: 'event', start: '2026-11-20T15:00', title: '치과' });
 t('20일 14:30 면접', { kind: 'event', start: '2026-11-20T14:30', title: '면접' });
 t('20일 장보기', { kind: 'todo', date: '2026-11-20', title: '장보기' });
+
+// ==== 0.1.8 빠른 추가 (기준 시각 2026-12-04 금 21:00). 0.1.7 실사용에서 찾은 문제
+const NOW2 = new Date(2026, 11, 4, 21, 0);
+const p2 = (input) => parse(input, NOW2, cats);
+const t2 = (input, exp) => {
+  const r = p2(input);
+  assert.ok(!r.invalid, `"${input}" 막지 않아야 함: ${r.error}`);
+  for (const [k, v] of Object.entries(exp)) assert.deepStrictEqual(r[k], v, `"${input}" → ${k}: ${JSON.stringify(r[k])} (기대 ${JSON.stringify(v)})`);
+  n++; console.log('PASS ' + input);
+};
+const w2 = (input, says, exp = {}) => {
+  const r = p2(input);
+  assert.ok(!r.invalid, `"${input}" 막지 않아야 함: ${r.error}`);
+  for (const s of [].concat(says)) assert.ok((r.warning || '').includes(s), `"${input}" 경고: ${r.warning} (기대 포함: ${s})`);
+  for (const [k, v] of Object.entries(exp)) assert.deepStrictEqual(r[k], v, `"${input}" → ${k}: ${JSON.stringify(r[k])} (기대 ${JSON.stringify(v)})`);
+  n++; console.log('PASS (경고) ' + input);
+};
+const b2 = (input, says) => {
+  const r = p2(input);
+  assert.strictEqual(r.invalid, true, `"${input}"은 막아야 함`);
+  assert.strictEqual(r.title, input, '막은 입력 원문은 보존');
+  assert.ok((r.error || '').includes(says), `"${input}" 안내: ${r.error} (기대 포함: ${says})`);
+  n++; console.log('PASS (막음) ' + input);
+};
+// ---- 1. 요일 범위의 한 글자 요일을 읽음. 월부터 금까지·월~금·월-금·월요일~금요일·월욜부터 금욜까지는 모두 같은 요일 범위
+// (0.1.7: "월부터 금욜까지 매일 9시 출근"이 제목 "월부터 출근"의 오늘 하루짜리 매일 반복으로, "월부터 금까지 9시 출근"이
+//  오늘 9시 일정 하나로 경고 없이 저장됐음)
+{
+  const FIELDS = ['invalid', 'error', 'kind', 'title', 'date', 'start', 'end', 'allDay', 'repeat', 'repeatInterval', 'repeatUntil', 'repeatWeekdays', 'warning'];
+  const sameAs = (input, canonical) => {
+    const a = p2(input), b = p2(canonical);
+    for (const k of FIELDS) {
+      if (k === 'title' && b.invalid) { assert.strictEqual(a.title, input, '막은 입력 원문은 보존'); continue; }
+      assert.deepStrictEqual(a[k], b[k], `"${input}" → ${k}: ${JSON.stringify(a[k])} (기대: "${canonical}"과 같은 ${JSON.stringify(b[k])})`);
+    }
+    n++; console.log(`PASS (= ${canonical}) ${input}`);
+  };
+  for (const form of ['월부터 금까지', '월-금', '월 ~ 금', '월요일~금요일', '월요일-금요일', '월욜~금욜', '월욜부터 금욜까지', '월요일부터 금요일까지', '월부터 금욜까지'])
+    sameAs(`${form} 9시 출근`, '월~금 9시 출근');
+  sameAs('월부터 금욜까지 매일 9시 출근', '월~금 매일 9시 출근');
+  sameAs('월부터 금까지 영어 공부', '월~금 영어 공부');
+  sameAs('화부터 목까지 스터디', '화~목 스터디');
+  // 주를 붙인 요일 범위는 지금처럼 그 주의 기간. 한 글자로 써도 같음
+  t2('다음 주 월부터 금까지 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장' });
+  t2('다음주 월욜부터 금욜까지 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장' });
+  t2('차주 월부터 금까지 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장' });
+  t2('다음주 금요일부터 월요일까지 출장', { start: '2026-12-11', end: '2026-12-14', title: '출장' }); // "부터·까지"로 쓴 주 지정 기간은 지금처럼
+  t2('다음 주 월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', title: '출장', repeat: 'none' }); // 지금과 같음
+}
+// 범위가 아닌 곳에 한 글자 요일과 "부터·까지"만 있으면 경고하고 쓰는 법을 알려 줌(막지는 않음)
+w2('월부터 회의', ['“월부터”', '“월요일부터 …”'], { kind: 'todo', title: '월부터 회의' });
+w2('금까지 보고서', ['“금까지”', '“금요일까지 …”'], { kind: 'todo', title: '금까지 보고서' });
+// 요일이 아닌 말은 그대로: 숫자 달, "일부터"(일=업무), 낱말 안의 글자
+t2('3월부터 5월까지 다이어트', { kind: 'todo', title: '3월부터 5월까지 다이어트', repeat: 'none', warning: undefined });
+t2('일부터 끝내고 쉬기', { kind: 'todo', title: '일부터 끝내고 쉬기', warning: undefined });
+t2('현금까지 챙기기', { kind: 'todo', title: '현금까지 챙기기', warning: undefined });
+// ---- 2. 주나 날짜 없이 요일 범위만 쓰면 그 요일들의 매주 반복("매일"이 같이 있어도 같음). 12/4 결정(막음)을 0.1.8에서 바꿈
+{
+  const WEEKDAYS = [1, 2, 3, 4, 5];
+  const commute = { kind: 'event', title: '출근', start: '2026-12-04T09:00', end: '2026-12-04T09:00', repeat: 'weekly', repeatInterval: 1, repeatWeekdays: WEEKDAYS, repeatUntil: null, invalid: undefined, warning: undefined };
+  t2('월부터 금욜까지 매일 9시 출근', commute);
+  t2('월~금 9시 출근', commute);
+  t2('월요일부터 금요일까지 9시 출근', commute);
+  t2('평일마다 9시 출근', commute); // 위 입력들은 "평일마다 9시 출근"과 같음
+  t2('월~금 영어 공부', { kind: 'todo', title: '영어 공부', date: '2026-12-04', start: null, repeat: 'weekly', repeatWeekdays: WEEKDAYS, repeatUntil: null }); // 시각이 없으면 반복 할 일
+  t2('월~금 매일 영어 공부', { kind: 'todo', title: '영어 공부', date: '2026-12-04', repeat: 'weekly', repeatWeekdays: WEEKDAYS });
+  t2('매주 월~금 9시 출근', commute);
+  t2('월~금마다 9시 출근', commute);
+  t2('격주 월~수 스터디', { kind: 'todo', title: '스터디', date: '2026-12-07', repeat: 'weekly', repeatInterval: 2, repeatWeekdays: [1, 2, 3] });
+  t2('화~목 7시 수영', { kind: 'event', title: '수영', start: '2026-12-08T07:00', repeat: 'weekly', repeatWeekdays: [2, 3, 4] });
+  t2('금~월 밤 10시 야간 근무', { kind: 'event', title: '야간 근무', start: '2026-12-04T22:00', repeat: 'weekly', repeatWeekdays: [0, 1, 5, 6] }); // 주를 넘는 범위
+  t2('토~일 등산', { kind: 'todo', title: '등산', date: '2026-12-05', repeat: 'weekly', repeatWeekdays: [0, 6] });
+  t2('12월 31일까지 월~금 9시 출근', { kind: 'event', start: '2026-12-04T09:00', repeat: 'weekly', repeatWeekdays: WEEKDAYS, repeatUntil: '2026-12-31', title: '출근' });
+  t2('12월 7일부터 월~금 9시 출근', { kind: 'event', start: '2026-12-07T09:00', repeat: 'weekly', repeatWeekdays: WEEKDAYS, title: '출근' });
+  // 주를 붙이면 그 기간만(지금과 같음)
+  t2('이번 주 월~수 출장', { kind: 'event', allDay: true, start: '2026-11-30', end: '2026-12-02', repeat: 'none', title: '출장' });
+  // 월~금을 막던 안내 문구는 없앰
+  for (const s of ['월~금 9시 출근', '월요일~금요일 출근', '월~금 출근']) assert.ok(!/요일 범위/.test(p2(s).error || ''), s);
+  b2('주중 7시 기상', '평일마다'); // "평일"·"주중"만 쓴 경우는 지금처럼 막고 쓰는 법을 알려 줌
+}
+// 2-1. 주 없이 쓴 요일 범위는 매주 반복인지 한 주만인지 헷갈리므로, 미리보기에 매주 반복으로 만든다는 것과
+// 한 주만 하는 법을 알기 쉽게 알려 줌(경고가 아니라 안내. 저장은 그대로 됨). "매주"·"마다"를 직접 쓰거나 주를 붙이면 안내 없음
+{
+  const notice = (range, topic) => `“${range}”${topic} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${range} …”, “다음 주 ${range} …”처럼 주를 붙여 주세요.`;
+  t2('월~금 9시 출근', { notice: notice('월~금', '은'), warning: undefined });
+  t2('월부터 금욜까지 매일 9시 출근', { notice: notice('월~금', '은') });
+  t2('월요일부터 금요일까지 9시 출근', { notice: notice('월~금', '은') });
+  t2('월~금 영어 공부', { kind: 'todo', notice: notice('월~금', '은') });
+  t2('월~수 운동', { notice: notice('월~수', '는') });        // 받침 없는 끝 글자는 "는"
+  t2('토~일 등산', { notice: notice('토~일', '은') });
+  for (const s of ['매주 월~금 9시 출근', '월~금마다 9시 출근', '격주 월~수 스터디', '평일마다 9시 출근', '다음 주 월~금 9시 출근', '다음 주 월~금 출장', '이번 주 월~수 출장', '매일 7시 기상'])
+    t2(s, { notice: undefined });
+}
+// ---- 3. 기간 + 시각 하나 = 기간 안에 매일 그 시각(12/4까지는 "매일을 넣어 주세요"로 막았음)
+{
+  const conf = { kind: 'event', title: '학회', start: '2026-12-24T10:00', end: '2026-12-24T10:00', repeat: 'daily', repeatInterval: 1, repeatUntil: '2026-12-26', repeatWeekdays: undefined };
+  t2('12월 24일부터 26일까지 10시 학회', conf);
+  t2('12/24~12/26 10시 학회', conf);
+  t2('12월 24일~26일 10시 학회', conf);
+  t2('12월 24일부터 26일까지 10시~12시 학회', { ...conf, end: '2026-12-24T12:00' }); // 시간 범위여도 같음
+  t2('다음 주 월~금 9시 출근', { kind: 'event', title: '출근', start: '2026-12-07T09:00', repeat: 'daily', repeatInterval: 1, repeatUntil: '2026-12-11' });
+  t2('다음 주 월부터 금까지 9시 출근', { kind: 'event', title: '출근', start: '2026-12-07T09:00', repeat: 'daily', repeatUntil: '2026-12-11' });
+  t2('내일부터 3일간 9시 교육', { kind: 'event', title: '교육', start: '2026-12-05T09:00', repeat: 'daily', repeatUntil: '2026-12-07' }); // N일간도 같음
+  t2('오늘부터 12월 31일까지 7시 기상', { kind: 'event', title: '기상', start: '2026-12-04T07:00', repeat: 'daily', repeatUntil: '2026-12-31' });
+  t2('이번 주 내내 9시 출근', { kind: 'event', title: '출근', start: '2026-12-04T09:00', repeat: 'daily', repeatUntil: '2026-12-05' });
+  t2('내일 하루 동안 9시 교육', { kind: 'event', title: '교육', start: '2026-12-05T09:00', repeat: 'none', repeatUntil: null }); // 하루뿐이면 일정 하나
+  t2('다음 주 월~금 출장', { kind: 'event', allDay: true, start: '2026-12-07', end: '2026-12-11', repeat: 'none' }); // 시각이 없으면 지금처럼 기간 종일 일정
+  t2('12월 24일부터 26일까지 매일 10시 학회', conf); // "매일"을 넣어도 같음(지금과 같음)
+  // 양 끝에 시각을 따로 쓴 경우는 지금처럼 막음
+  b2('24일 10시부터 26일 18시까지 학회', '시간 범위');
+  b2('12월 24일 10시부터 12월 26일 18시까지 학회', '시간 범위');
+  // 주말·월초·월중·월말은 어느 날인지 알 수 없어 지금처럼 막음. 할 일에는 시각을 넣지 않음(지금과 같음)
+  b2('이번 주말 3시 등산', '요일');
+  b2('다음달 초 3시 정산', '날짜');
+  b2('할 일: 12월 24일부터 26일까지 10시 학회', '일정으로');
+  for (const s of ['12월 24일부터 26일까지 10시 학회', '내일부터 3일간 9시 교육', '다음 주 월~금 9시 출근'])
+    assert.ok(!/“매일”을 넣어/.test(p2(s).error || ''), s);
+}
+// ---- 4. 빠른 추가 안내: 예시를 하나씩 따옴표로 묶고, 따옴표 안의 예시는 그대로 입력해도 막히거나 경고가 나오지 않음
+// (0.1.8 사용자 결정) 긴 회색 안내는 늘 보이지 않게 "설명서"로 접어 두고, 항목별로 짧게 정렬함. 틀린 입력은 미리보기에서 알림
+{
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../renderer/index.html'), 'utf8');
+  const dialog = html.slice(html.indexOf('<dialog id="quickDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="quickDialog"')));
+  assert.ok(!/<p class="note">/.test(dialog), '빠른 추가 창에 늘 보이는 긴 안내가 남아 있음');
+  const guideTag = (dialog.match(/<details id="quickGuide"[^>]*>/) || [])[0];
+  assert.ok(guideTag, '빠른 추가 설명서(접힌 칸)가 없음');
+  assert.ok(!/\sopen\b/.test(guideTag), '설명서는 처음에 접혀 있어야 함');
+  const guide = dialog.slice(dialog.indexOf(guideTag), dialog.indexOf('</details>', dialog.indexOf(guideTag)));
+  assert.match(guide, /<summary[^>]*>설명서<\/summary>/, '접힌 칸 제목은 "설명서"');
+  // 항목 이름과 예시를 줄마다 나란히 둠(dt/dd). 한 줄에 예시는 다섯 개까지
+  const rows = [...guide.matchAll(/<dt>([^<]+)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map((x) => [x[1], x[2]]);
+  assert.deepStrictEqual(rows.map((r) => r[0]), ['날짜', '시간', '길이', '반복', '요일 범위', '기간', '그 밖'], '설명서 항목');
+  for (const [name, body] of rows) assert.ok((body.match(/“/g) || []).length <= 5, `설명서 “${name}” 줄이 길어요: ${body}`);
+  // 예시가 전부가 아니라는 것을 알 수 있게 줄마다 끝에 "등"을 붙임
+  for (const [name, body] of rows) assert.ok(/\s등$/.test(body.trim()), `설명서 “${name}” 줄 끝에 “등”이 없음: ${body}`);
+  const text = guide.replace(/<[^>]+>/g, ' ');
+  const examples = [...text.matchAll(/“([^”]+)”/g)].map((x) => x[1]);
+  for (const e of ['매일 7시 기상', '매주 월요일', '매주 월수금', '평일마다', '월~금 9시 출근', '오늘부터 1월 1일까지', '다음 주 월~금 출장'])
+    assert.ok(examples.includes(e), `설명서에 “${e}” 예시가 없음: ${text}`);
+  // 주 없는 월~금은 매주, 주를 붙인 월~금은 그 주만이라는 것을 예시 바로 옆에 적음
+  assert.ok(/“월~금 9시 출근”\s*\(매주\)/.test(text) && /“다음 주 월~금 출장”\s*\(그 주만\)/.test(text), '월~금 예시에 매주/그 주만 설명이 없음: ' + text);
+  // 따옴표 밖에 남은 예시가 없음: 항목 이름과 설명만 남음
+  const outside = text.replace(/“[^”]+”/g, '').replace(/\([^)]*\)/g, '');
+  assert.ok(!/[0-9]|매일|매주|매달|오늘|내일|마다|부터|까지/.test(outside), '따옴표로 묶지 않은 예시: ' + outside);
+  // 입력창의 흐린 예시도 그대로 입력하면 읽힘
+  const placeholder = (dialog.match(/id="quickInput"[^>]*placeholder="([^"]+)"/) || [])[1] || '';
+  const hints = placeholder.replace(/^예\)\s*/, '').split(/,\s*/);
+  assert.ok(hints.length === 2, '입력창 흐린 예시는 두 개: ' + placeholder);
+  for (const e of [...examples, ...hints]) {
+    const r = p2(e);
+    assert.ok(!r.invalid && !r.warning, `안내 예시 “${e}”: ${r.error || r.warning}`);
+  }
+  n++; console.log(`PASS 빠른 추가 설명서(접힘) ${rows.length}줄, 예시 ${examples.length}개와 입력창 예시 ${hints.length}개를 모두 읽음`);
+}
+// "월수금"처럼 요일만 붙여 쓴 말은 경고에 쓰는 법을 함께 보여 줌(받침에 따라 은/는)
+w2('월수금 헬스', '“월수금”은 날짜로 읽지 못했어요. 매주 반복이면 “매주 월수금 …”처럼 써 주세요.', { kind: 'todo', title: '월수금 헬스', repeat: 'none' });
+w2('화목 7시 요가', ['“화목”은 날짜로', '“매주 화목 …”'], { kind: 'event', repeat: 'none' });
+w2('월수 수영', ['“월수”는 날짜로', '“매주 월수 …”']);
+w2('연초 계획', '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.'); // 요일이 아닌 말은 지금 문구 그대로
+// ---- 5. 반복 종료일까지 회차가 하나뿐이면 미리보기에서 경고(1번 같은 오독을 잡는 안전망). 막지는 않음
+{
+  const ONCE = '반복이 한 번뿐이에요. 날짜를 확인해 주세요';
+  w2('오늘부터 오늘까지 매일 운동', ONCE, { kind: 'todo', repeat: 'daily', date: '2026-12-04', repeatUntil: '2026-12-04' });
+  w2('12월 31일까지 매달 15일 정산', ONCE, { repeat: 'monthly', date: '2026-12-15', repeatUntil: '2026-12-31' });
+  w2('12월 10일까지 매주 화요일 9시 회의', ONCE, { kind: 'event', repeat: 'weekly', start: '2026-12-08T09:00', repeatUntil: '2026-12-10' });
+  w2('연초 12월 10일까지 매주 화요일 계획', ['“연초”', ONCE]); // 다른 경고와 함께 보여 줌
+  // 두 번 이상이면 경고 없음
+  t2('12월 8일까지 월~금 9시 출근', { repeat: 'weekly', repeatUntil: '2026-12-08', warning: undefined }); // 12/4(금)·12/7(월)·12/8(화) 세 번
+  t2('내일부터 2일간 9시 교육', { repeat: 'daily', repeatUntil: '2026-12-06', warning: undefined });
+  t2('12월 24일부터 26일까지 10시 학회', { repeat: 'daily', warning: undefined });
+  t2('12월 22일까지 매주 화요일 9시 회의', { repeat: 'weekly', warning: undefined });
+  t2('매일 7시 기상', { repeat: 'daily', repeatUntil: null, warning: undefined }); // 끝이 없는 반복
+}
 console.log(`\n${n} passed`);

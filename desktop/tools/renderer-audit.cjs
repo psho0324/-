@@ -251,6 +251,25 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#quickInput').fill('연초 Synthetic groceries');
     assert(!(await page.locator('#quickOk').isDisabled()), 'An unread word must warn, not block');
     assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '날짜로 읽지 못한 말: “연초”. 날짜를 확인해 주세요.');
+    // 0.1.8: 요일만 붙여 쓴 "월수금"은 경고에 쓰는 법을 함께 보여 주고, 안내의 예시는 하나씩 따옴표로 묶어요.
+    await page.locator('#quickInput').fill('월수금 Synthetic gym');
+    assert(!(await page.locator('#quickOk').isDisabled()), '월수금 must warn, not block');
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '“월수금”은 날짜로 읽지 못했어요. 매주 반복이면 “매주 월수금 …”처럼 써 주세요.');
+    // 0.1.8 사용자 결정: 안내는 늘 보이지 않게 "설명서"로 접어 두고, 읽고 싶을 때만 펼쳐요. 창을 다시 열면 다시 접혀요.
+    assert.equal(await page.locator('#quickDialog .note').count(), 0, 'The long always-visible help must be gone');
+    assert(await page.locator('#quickGuide dl').isHidden(), 'The guide must start folded');
+    await page.locator('#quickGuide summary').click();
+    assert(await page.locator('#quickGuide dl').isVisible(), 'Clicking 설명서 must open the guide');
+    const help = await page.locator('#quickGuide').textContent();
+    for (const e of ['“매일 7시 기상”', '“매주 월요일”', '“매주 월수금”', '“평일마다”', '“월~금 9시 출근” (매주)', '“오늘부터 1월 1일까지”', '“다음 주 월~금 출장” (그 주만)'])
+      assert(help.replace(/\s+/g, ' ').includes(e), `Quick add guide lacks ${e}: ${help}`);
+    const rowLefts = await page.locator('#quickGuide dt').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().left)));
+    assert.equal(new Set(rowLefts).size, 1, 'Guide labels must line up in one column');
+    const rowEnds = await page.locator('#quickGuide dd').evaluateAll(els => els.map(e => e.textContent.trim()));
+    assert(rowEnds.every(t => t.endsWith(' 등')), 'Every guide row must end with 등: ' + rowEnds.join(' | '));
+    await page.locator('#quickCancel').click();
+    await page.locator('#quickOpen').click();
+    assert(await page.locator('#quickGuide dl').isHidden(), 'The guide must be folded again when the dialog reopens');
     // 일정으로 바꿔 저장하면 기간 종일 일정, 지정 없이 저장하면 말일 마감 할 일
     await page.locator('#quickInput').fill('월중 Synthetic period event');
     await page.locator('[data-qkind="event"]').click();
@@ -306,11 +325,45 @@ async function scenario(name, fixture, run, native = false) {
     todo = (await saved()).todos.find(t => t.title === 'Synthetic retreat');
     assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-09', 'weekly', undefined]);
 
-    // 주를 붙이지 않은 월~금은 막고 "평일마다"로 쓰는 법을 알려 줘요.
+    // 0.1.8: 주를 붙이지 않은 요일 범위는 그 요일들의 매주 반복이에요("매일"이 같이 있어도 같음). 12/4에는 막았어요.
+    // 매주 반복인지 한 주만인지 헷갈리므로 미리보기에 안내(경고가 아님)로 알려 주고, "매주"를 직접 쓰면 안내하지 않아요.
     await page.locator('#quickOpen').click();
-    await page.locator('#quickInput').fill('월~금 Synthetic commute');
-    assert(await page.locator('#quickOk').isDisabled(), 'A bare weekday range was allowed');
-    assert((await page.locator('#quickPreview').textContent()).includes('평일마다'), 'The block must teach 평일마다');
+    await page.locator('#quickInput').fill('월~금 9시 Synthetic notice');
+    assert(!(await page.locator('#quickOk').isDisabled()), 'A bare weekday range must not be blocked');
+    assert.equal(await page.locator('#quickPreview .qk-notice').textContent(),
+      '“월~금”은 매주 반복으로 만들어요. 한 주만이면 “이번 주 월~금 …”, “다음 주 월~금 …”처럼 주를 붙여 주세요.');
+    assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'The weekly notice is not a warning');
+    await page.locator('#quickInput').fill('매주 월~금 9시 Synthetic notice');
+    assert.equal(await page.locator('#quickPreview .qk-notice').count(), 0, 'An explicit 매주 needs no notice');
+    await page.locator('#quickCancel').click();
+    preview = await add('월~금 Synthetic commute');
+    assert(preview.startsWith('할 일') && preview.includes('매주 평일 반복'), 'Bare weekday range preview: ' + preview);
+    todo = (await saved()).todos.find(t => t.title === 'Synthetic commute');
+    assert.deepEqual([todo.due, todo.repeat, todo.repeatWeekdays], ['2026-11-04', 'weekly', [1, 2, 3, 4, 5]]);
+    // 안내·경고는 미리보기에만 보이고 저장 자료에는 들어가지 않아요(저장 형식 그대로).
+    assert(!('notice' in todo) && !('warning' in todo), 'Preview notice must not be saved: ' + JSON.stringify(todo));
+    preview = await add('월부터 금욜까지 매일 9시 Synthetic shift');
+    assert(preview.startsWith('일정') && preview.includes('매주 평일 반복'), 'One-letter weekday range preview: ' + preview);
+    const shift = (await saved()).events.find(e => e.title === 'Synthetic shift');
+    assert.deepEqual([shift.start, shift.repeat, shift.repeatWeekdays], ['2026-11-04T09:00', 'weekly', [1, 2, 3, 4, 5]]);
+    assert(!('notice' in shift) && !('warning' in shift), 'Preview notice must not be saved: ' + JSON.stringify(shift));
+    // 0.1.8: 기간 + 시각 하나는 기간 안에 매일 그 시각이에요. 12/4까지는 "매일"을 넣으라고 막았어요.
+    preview = await add('12월 24일부터 26일까지 10시 Synthetic conference');
+    assert(preview.startsWith('일정') && preview.includes('매일 반복'), 'Range with one time preview: ' + preview);
+    const conf = (await saved()).events.find(e => e.title === 'Synthetic conference');
+    assert.deepEqual([conf.start, conf.repeat, conf.repeatInterval, conf.repeatUntil], ['2026-12-24T10:00', 'daily', 1, '2026-12-26']);
+    // 0.1.8: 반복 종료일까지 회차가 하나뿐이면 미리보기에서 알려요(막지는 않음).
+    await page.locator('#quickOpen').click();
+    await page.locator('#quickInput').fill('11월 10일까지 매주 화요일 Synthetic once');
+    assert(!(await page.locator('#quickOk').isDisabled()), 'A repeat with one occurrence must warn, not block');
+    assert.equal(await page.locator('#quickPreview .qk-warning').textContent(), '반복이 한 번뿐이에요. 날짜를 확인해 주세요.');
+    await page.locator('#quickInput').fill('11월 17일까지 매주 화요일 Synthetic twice');
+    assert.equal(await page.locator('#quickPreview .qk-warning').count(), 0, 'Two occurrences must not warn');
+    await page.locator('#quickCancel').click();
+    await add('11월 10일까지 매주 화요일 Synthetic once');
+    const once = (await saved()).todos.find(t => t.title === 'Synthetic once');
+    assert.deepEqual([once.repeat, once.repeatUntil], ['weekly', '2026-11-10']);
+    assert(!('notice' in once) && !('warning' in once), 'Preview warning must not be saved: ' + JSON.stringify(once));
   });
   await scenario('Extending an ended habit goal lets today be recorded', {
     ...blank(), projects:[{id:'g1',title:'Synthetic habit',mode:'daily',startDate:'2026-11-02',due:'2026-11-09',weekdays:[0,1,2,3,4,5,6],activityId:'g1',status:'active'}],
