@@ -1,22 +1,16 @@
 // 한국 공휴일 (공휴일 + 대체공휴일 + 임시공휴일). 화면에서 읽기만 하며 일정 데이터에는 섞이지 않아요.
-// - 양력 공휴일은 모든 해에 적용하고(노동절·제헌절은 2026년부터), 음력 명절(설날·부처님오신날·추석)은 아래 표가 있는 2024~2035년만 표시해요.
+// - 양력 공휴일은 모든 해에 적용하고(노동절·제헌절은 2026년부터), 음력 명절(설날·부처님오신날·추석)은 2024~2050년에 표시해요.
+//   명절 날짜는 앱의 음력 표(lunar.js)로 계산합니다: 설날 음력 1월 1일, 부처님오신날 4월 8일, 추석 8월 15일.
 // - 임시공휴일(선거일 등)은 정부 발표로 생기므로 TEMPORARY 표에 직접 추가해야 해요.
 (function (root) {
-  // 음력 명절의 양력 날짜 (한국 표준시 기준 삭(朔) 계산으로 확인)
-  const LUNAR = {
-    2024: { seol: '2024-02-10', buddha: '2024-05-15', chuseok: '2024-09-17' },
-    2025: { seol: '2025-01-29', buddha: '2025-05-05', chuseok: '2025-10-06' },
-    2026: { seol: '2026-02-17', buddha: '2026-05-24', chuseok: '2026-09-25' },
-    2027: { seol: '2027-02-07', buddha: '2027-05-13', chuseok: '2027-09-15' },
-    2028: { seol: '2028-01-27', buddha: '2028-05-02', chuseok: '2028-10-03' },
-    2029: { seol: '2029-02-13', buddha: '2029-05-20', chuseok: '2029-09-22' },
-    2030: { seol: '2030-02-03', buddha: '2030-05-09', chuseok: '2030-09-12' },
-    2031: { seol: '2031-01-23', buddha: '2031-05-28', chuseok: '2031-10-01' },
-    2032: { seol: '2032-02-11', buddha: '2032-05-16', chuseok: '2032-09-19' },
-    2033: { seol: '2033-01-31', buddha: '2033-05-06', chuseok: '2033-09-08' },
-    2034: { seol: '2034-02-19', buddha: '2034-05-25', chuseok: '2034-09-27' },
-    2035: { seol: '2035-02-08', buddha: '2035-05-15', chuseok: '2035-09-16' },
-  };
+  const Lunar = typeof module !== 'undefined' && module.exports ? require('./lunar.js') : root.Lunar;
+  // 명절을 보여 주는 해. 2024년 전은 그때의 공휴일 규칙(대체공휴일 등)이 달라 넣지 않고, 2050년은 음력 표의 끝입니다.
+  const FIRST_YEAR = 2024, LAST_YEAR = 2050;
+  const LUNAR = {};
+  for (let y = FIRST_YEAR; y <= LAST_YEAR; y++) {
+    const seol = Lunar.toSolar(y, 1, 1), buddha = Lunar.toSolar(y, 4, 8), chuseok = Lunar.toSolar(y, 8, 15);
+    if (seol && buddha && chuseok) LUNAR[y] = { seol, buddha, chuseok };
+  }
 
   // 임시공휴일 / 선거일 (발표될 때마다 여기에 추가)
   const TEMPORARY = {

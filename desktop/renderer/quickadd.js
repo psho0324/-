@@ -218,7 +218,7 @@
         putRange(ww, first < day0 ? day0 : first, addDays(first, 6));
       }
     }
-    // 공휴일 이름: 양력 공휴일은 그 날짜, 음력 명절은 앱의 공휴일 표(2024~2035)로 찾습니다.
+    // 공휴일 이름: 양력 공휴일은 그 날짜, 음력 명절은 앱의 공휴일 표(2024~2050, 음력 표로 계산)로 찾습니다.
     // 연도가 없으면 지나지 않은 가장 가까운 날. 표 밖의 해는 날짜로 읽지 않고 경고합니다.
     let holidayWarning = null;
     let lunarHoliday = false;

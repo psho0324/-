@@ -361,10 +361,12 @@ t('추석 연휴 귀성', { kind: 'event', allDay: true, start: '2027-09-14', en
 t('설 전날 장보기', { date: '2027-02-06', title: '장보기' });
 t('2026년 추석 성묘', { date: '2026-09-25', title: '성묘' });
 t('설명회 준비', { kind: 'todo', title: '설명회 준비', date: null, warning: undefined });
-unread('2036년 설날 여행', '2035', { kind: 'todo', date: null, title: '2036년 설날 여행' }); // 표(2024~2035) 밖
-{ // 2035년 추석이 지나면 다음 설날은 표 밖이라 경고
-  const r = parse('설날 세배', new Date(2035, 9, 1, 9, 0), cats);
-  assert.ok(!r.invalid && r.date === null && (r.warning || '').includes('2035'), JSON.stringify(r)); n++;
+// 명절 표가 음력 표로 2050년까지 늘어 표 밖 경계가 2035년에서 2050년으로 옮겨졌습니다.
+t('2036년 설날 여행', { kind: 'todo', date: '2036-01-28', title: '여행' });
+unread('2051년 설날 여행', '2050', { kind: 'todo', date: null, title: '2051년 설날 여행' }); // 표(2024~2050) 밖
+{ // 2050년 추석이 지나면 다음 설날은 표 밖이라 경고
+  const r = parse('설날 세배', new Date(2050, 9, 1, 9, 0), cats);
+  assert.ok(!r.invalid && r.date === null && (r.warning || '').includes('2024~2050'), JSON.stringify(r)); n++;
 }
 // ---- 12/4 결정 (c) N일간·N일 동안 = 시작일(없으면 오늘)부터 N일. 할 일이면 마지막 날이 마감
 t('내일부터 3일간 휴가', { kind: 'event', allDay: true, start: '2026-11-05', end: '2026-11-07', title: '휴가', warning: undefined });
