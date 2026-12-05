@@ -520,7 +520,15 @@
         return { date: new Date(yy, mm - 1, dd), short: !Lunar.toSolar(y, spec.month, spec.day, leap) };
       };
       let hit = null, year = null;
-      if (spec.year) { year = spec.year; hit = on(year); }
+      if (spec.year) {
+        year = spec.year;
+        if (leap && Lunar.leapMonth(year) !== spec.month) { // 윤달이 없는 해: 그해 윤달이 몇 월인지 알려 줍니다
+          const lm = Lunar.leapMonth(year);
+          invalid(`${year}년에는 음력 윤${spec.month}월이 없어요.${lm ? ` ${year}년 윤달은 ${lm}월이에요.` : ''}`);
+          return null;
+        }
+        hit = on(year);
+      }
       else {
         const l = Lunar.toLunar(key(floor));
         if (!l) return null;
