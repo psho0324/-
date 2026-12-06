@@ -65,9 +65,14 @@ GitHub Actions는 푸시와 PR에서 테스트·빌드를 실행합니다. Pages
 - `tests/database.test.cjs`: 기존 DB 정책
 - `tests/workspace.test.cjs`: 새 저장 함수·권한·이미지 정책·이관·중복 방지·버전 충돌·휴지통·이력·백업 복원
 - `tests/browser.test.cjs`: 실제 로컬 PostgreSQL 함수에 연결한 Chromium 통합 검증. Supabase의 인증 HTTP와 파일 전송만 모의 처리하며 실제 서비스에 메일·데이터를 보내지 않습니다.
-- `tests/build.test.cjs`: 공개 데이터만 사용한 정적 페이지·메타데이터 생성과 텍스트 이스케이프
+- `tests/build.test.cjs`: 공개 데이터만 사용한 정적 페이지·메타데이터 생성과 텍스트 이스케이프, 웹게임 배포 파일·서비스 워커
+- `tests/swipe5/`: 웹게임 엔진·미니게임 21개의 성공·실패 판정, 실제 브라우저 플레이·오프라인 실행
 
 운영 Supabase의 실제 설정과 GitHub Actions 최초 실행은 각 서비스에서 확인해야 합니다. 클라우드 환경의 네트워크 허용 정책은 브라우저 방문자의 네트워크와 별개입니다.
+
+## 웹게임: 넘기는 5초 게임
+
+`games/swipe5/`는 쇼츠처럼 넘어가는 1~3초 미니게임 21종을 모은 모바일 웹게임입니다(홈 화면 설치·오프라인 실행 지원). 빌드하면 `dist/games/swipe5/`로 함께 배포되어 `https://psho0324.github.io/-/games/swipe5/`에서 열립니다. 구조·새 미니게임 추가·휴대폰 확인 방법은 [games/swipe5/README.md](games/swipe5/README.md)를 봅니다.
 
 ## 다운로드 창
 

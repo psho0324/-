@@ -185,6 +185,37 @@ describe('처음 화면·연습 목록', () => {
     await close();
   });
 
+  test('쇼츠처럼 다음 카드가 아래에서 올라오고 이전 카드는 위로 밀려난다', async () => {
+    const { page, t, close } = await open('?test&game=stop&seed=3', {
+      reducedMotion: 'no-preference'
+    });
+    await t.waitPlay();
+    assert.equal(
+      await page.evaluate(
+        () => getComputedStyle(document.querySelector('.card')).transitionDuration
+      ),
+      '0.28s'
+    );
+    await page.keyboard.press('Space'); // 일부러 실패 → 다음 카드
+    await t.until(() => window.__swipe5.phase === 'slide');
+    const classes = await page.evaluate(() =>
+      [...document.querySelectorAll('.card')].map((card) => [...card.classList].sort().join(' '))
+    );
+    assert.deepEqual(classes, ['card is-above is-go is-lose', 'card is-current']);
+    const before = await page.evaluate(() => {
+      const r = document.querySelectorAll('.card')[1].getBoundingClientRect();
+      return r.top;
+    });
+    await page.waitForTimeout(400); // CSS 움직임은 실제 시간으로 흐름
+    const after = await page.evaluate(
+      () => document.querySelector('.card.is-current').getBoundingClientRect().top
+    );
+    assert.ok(after < before || before < 100, `카드가 위로 올라옴: ${before} → ${after}`);
+    await t.waitPlay();
+    assert.equal(await page.locator('.card').count(), 1, '지나간 카드는 지워짐');
+    await close();
+  });
+
   test('다크 모드는 기기 설정을 따른다', async () => {
     const light = await open();
     const dark = await open('', { colorScheme: 'dark' });

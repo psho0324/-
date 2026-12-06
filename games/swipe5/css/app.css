@@ -20,7 +20,7 @@
   --purple: #8b5cf6;
   --water: #38bdf8;
   --shadow: 0 10px 30px rgb(40 30 10 / 14%);
-  --scrim: rgb(246 241 231 / 72%);
+  --scrim: rgb(246 241 231 / 88%);
   --radius: 18px;
   --font:
     system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
@@ -46,7 +46,7 @@
     --purple: #a78bfa;
     --water: #38bdf8;
     --shadow: 0 10px 30px rgb(0 0 0 / 45%);
-    --scrim: rgb(15 17 24 / 70%);
+    --scrim: rgb(15 17 24 / 86%);
   }
 }
 
