@@ -2,7 +2,11 @@
 // 순서는 연습 목록에 보이는 순서입니다(도전 모드는 무작위).
 
 // 탭
+import bigger from './bigger.js';
+import math from './math.js';
+import pick from './pick.js';
 import stop from './stop.js';
+import wait from './wait.js';
 // 누르고 떼기·연타
 import pour from './pour.js';
 import pump from './pump.js';
@@ -10,4 +14,4 @@ import pump from './pump.js';
 import cut from './cut.js';
 import dodge from './dodge.js';
 
-export default [stop, pour, pump, cut, dodge];
+export default [stop, wait, pick, math, bigger, pour, pump, cut, dodge];

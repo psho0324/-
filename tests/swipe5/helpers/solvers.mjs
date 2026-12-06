@@ -1,6 +1,7 @@
 // 실제 브라우저에서 미니게임을 "직접 플레이"하는 방법 모음
 // win: 이기는 조작, lose: 지는 조작(+ 기대하는 실패 문구). 게임 안 상태는 ?test 주소의 __swipe5.state()로 읽습니다.
-// t: { page, state(), stage(), run(ms), until(fn, arg), idle(), at(x, y)→화면 좌표, click(x, y), drag(points), press(), release() }
+// t: { page, state(), stage(), run(ms), until(fn, arg), idle(), at(x, y)→화면 좌표, click(x, y), clickEl(선택자),
+//      drag(points), press(), release() }
 // 주의: 연습·도전 모드는 판정 뒤 다음 판으로 넘어가므로, 기다릴 때는 run(긴 시간) 대신 idle()을 씁니다.
 
 const decided = (t) => t.page.evaluate(() => window.__swipe5.verdict !== null);
@@ -118,5 +119,54 @@ export const solvers = {
       await t.click(50, 50);
     },
     loseDetail: '빨랐어요'
+  },
+
+  wait: {
+    async win(t) {
+      await t.until(() => window.__swipe5.state().green);
+      await t.run(150);
+      await t.click(50, 50);
+    },
+    async lose(t) {
+      await t.run(50);
+      await t.click(50, 50);
+    },
+    loseDetail: '너무 빨라요'
+  },
+
+  pick: {
+    async win(t) {
+      const { odd } = await t.state();
+      await t.clickEl(`[data-cell="${odd}"]`);
+    },
+    async lose(t) {
+      const { odd } = await t.state();
+      await t.clickEl(`[data-cell="${odd === 0 ? 1 : 0}"]`);
+    },
+    loseDetail: '여기 있었어요'
+  },
+
+  math: {
+    async win(t) {
+      const { answer } = await t.state();
+      await t.clickEl(`[data-option="${answer}"]`);
+    },
+    async lose(t) {
+      const { answer, options } = await t.state();
+      await t.clickEl(`[data-option="${options.find((n) => n !== answer)}"]`);
+    },
+    loseDetail: /^정답은 \d+$/
+  },
+
+  bigger: {
+    async win(t) {
+      const { answer } = await t.state();
+      await t.clickEl(`.bigger-side.is-${answer}`);
+    },
+    async lose(t) {
+      const { answer } = await t.state();
+      await t.page.keyboard.press(answer === 'left' ? 'ArrowRight' : 'ArrowLeft');
+    },
+    loseDetail: /^큰 쪽은 /
   }
 };
