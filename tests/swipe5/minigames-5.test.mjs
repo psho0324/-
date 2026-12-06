@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import screw from '../../games/swipe5/js/games/screw.js';
+import dial from '../../games/swipe5/js/games/dial.js';
 import shadow from '../../games/swipe5/js/games/shadow.js';
 import shoot from '../../games/swipe5/js/games/shoot.js';
 import swipe from '../../games/swipe5/js/games/swipe.js';
@@ -153,46 +153,88 @@ describe('넣어!', () => {
   });
 });
 
-describe('돌려!', () => {
-  /** 나사 둘레를 turns바퀴 돌리기(ccw: 시계 반대 방향) */
-  function rotate(h, turns, ccw = true) {
+describe('돌려! (금고 다이얼)', () => {
+  /** 다이얼 가장자리를 잡고 deg만큼 돌리기(+는 시계 방향). release=false면 손을 떼지 않음 */
+  function turn(h, deg, { release = true } = {}) {
     const { center } = h.state();
     const r = 100;
-    const steps = Math.ceil(turns * 36);
+    const steps = Math.max(2, Math.ceil(Math.abs(deg) / 6));
+    const start = -Math.PI / 2;
     const at = (i) => {
-      const a = Math.PI / 2 + (ccw ? -1 : 1) * (i / 36) * Math.PI * 2;
+      const a = start + (((deg * i) / steps) * Math.PI) / 180;
       return { x: center.x + Math.cos(a) * r, y: center.y + Math.sin(a) * r };
     };
     h.down(at(0).x, at(0).y);
-    for (let i = 1; i <= steps && !h.judge.done; i += 1) {
+    for (let i = 1; i <= steps; i += 1) {
       h.move(at(i).x, at(i).y);
       h.advance(8);
     }
-    h.up(at(steps).x, at(steps).y);
+    if (release) h.up(at(steps).x, at(steps).y);
   }
 
-  test('시계 반대 방향으로 필요한 만큼 돌리면 풀린다', () => {
-    for (const level of [1, 6]) {
-      const h = setupGame(screw, { level });
-      h.go();
-      rotate(h, h.state().need / 360 + 0.1);
-      assert.deepEqual(h.judge.verdict, { result: 'win', detail: '풀렸다!', reason: 'win' });
+  /** 지금 목표 숫자를 ▼에 맞추고 떼기 */
+  const align = (h) => turn(h, -h.state().offset);
+
+  test('빨간 숫자를 ▼에 맞추고 떼면 열린다(최고 단계는 숫자 두 개를 차례로)', () => {
+    for (const level of [1, 3, 6]) {
+      for (const seed of [1, 2, 3, 4]) {
+        const h = setupGame(dial, { level, seed });
+        h.go();
+        const { steps } = h.state();
+        for (let i = 0; i < steps && !h.judge.done; i += 1) align(h);
+        assert.deepEqual(
+          h.judge.verdict,
+          { result: 'win', detail: '철컥!', reason: 'win' },
+          `L${level} seed${seed}`
+        );
+      }
     }
+    assert.equal(setupGame(dial, { level: 1 }).state().steps, 1);
+    assert.equal(setupGame(dial, { level: 6 }).state().steps, 2);
   });
 
-  test('시계 방향으로 돌리면 오히려 조여지고, 덜 돌리면 실패', () => {
-    const h = setupGame(screw, { level: 1 });
+  test('다이얼은 손가락을 따라 돈다: 시계 방향으로 밀면 시계 방향', () => {
+    const h = setupGame(dial, { level: 1, seed: 1 });
     h.go();
-    rotate(h, 0.5, false);
-    assert.ok(h.state().total < 0);
-    rotate(h, 1.2);
-    h.advance(h.duration);
-    assert.equal(h.judge.verdict.result, 'lose');
-    assert.equal(h.judge.verdict.detail, '덜 풀렸어요');
+    turn(h, 50, { release: false });
+    assert.ok(Math.abs(h.state().angle - 50) < 1, `angle ${h.state().angle}`);
+    h.up();
+    turn(h, -80);
+    assert.ok(Math.abs(h.state().angle + 30) < 1);
   });
 
-  test('필요한 바퀴 수: 1단계 1바퀴 → 최고 단계 1.5바퀴', () => {
-    assert.equal(setupGame(screw, { level: 1 }).state().need, 360);
-    assert.equal(setupGame(screw, { level: 6 }).state().need, 540);
+  test('맞는 동안 ▼가 초록으로 켜지고, 덜 맞춘 채 떼면 실패 없이 계속 맞출 수 있다', () => {
+    const h = setupGame(dial, { level: 1, seed: 2 });
+    h.go();
+    const { offset, tolerance } = h.state();
+    turn(h, -offset + Math.sign(offset) * (tolerance + 12));
+    assert.equal(h.judge.done, false, '빗나간 채로 떼도 실패 아님');
+    assert.equal(h.state().aligned, false);
+    turn(h, -h.state().offset, { release: false });
+    assert.equal(h.state().aligned, true);
+    assert.ok(h.root.querySelector('.dial-pointer').classList.contains('is-aligned'));
+    h.up();
+    assert.equal(h.judge.verdict?.result, 'win');
+  });
+
+  test('목표는 ▼에서 두 칸 이상 떨어져 있고, 단계가 오르면 허용 오차가 줄어든다', () => {
+    for (let seed = 1; seed <= 30; seed += 1) {
+      const { offset } = setupGame(dial, { level: 6, seed }).state();
+      assert.ok(Math.abs(offset) >= 72 && Math.abs(offset) <= 180, `seed ${seed}: ${offset}`);
+    }
+    assert.ok(
+      setupGame(dial, { level: 6 }).state().tolerance <
+        setupGame(dial, { level: 1 }).state().tolerance
+    );
+  });
+
+  test('돌리지 않고 톡 치기만 하면 무시, 시간이 다 되면 못 열었어요', () => {
+    const h = setupGame(dial, { level: 1, seed: 1 });
+    h.go();
+    const { center } = h.state();
+    h.tap(center.x, center.y - 100);
+    assert.equal(h.judge.done, false);
+    h.advance(h.duration);
+    assert.deepEqual(h.judge.verdict, { result: 'lose', detail: '못 열었어요', reason: 'lose' });
   });
 });

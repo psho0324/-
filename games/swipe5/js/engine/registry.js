@@ -4,9 +4,9 @@
 /** 연습 목록에서 묶는 조작 종류 */
 export const GAME_TYPES = Object.freeze({
   tap: '탭',
-  press: '누르고 떼기·연타',
-  drag: '드래그',
-  swipe: '스와이프·돌리기'
+  press: '누르기·떼기·연타',
+  drag: '드래그·돌리기',
+  swipe: '스와이프'
 });
 
 export const TIME_LIMITS = Object.freeze({ min: 800, max: 5000 });

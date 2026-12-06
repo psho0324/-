@@ -407,26 +407,24 @@ export const solvers = {
     loseDetail: '빗나갔어요'
   },
 
-  screw: {
+  dial: {
+    // 다이얼 가장자리를 잡고 빨간 숫자가 ▼에 오도록 돌린 뒤 떼기(숫자 수만큼)
     async win(t) {
-      const { center, need } = await t.state();
-      const steps = Math.ceil((need / 360 + 0.15) * 36);
-      const at = (i) => {
-        const a = Math.PI / 2 - (i / 36) * Math.PI * 2;
-        return t.at(center.x + Math.cos(a) * 110, center.y + Math.sin(a) * 110);
-      };
-      await t.stage();
-      await t.page.mouse.move(...at(0));
-      await t.page.mouse.down();
-      for (let i = 1; i <= steps && !(await decided(t)); i += 1) {
-        await t.page.mouse.move(...at(i));
-        await t.run(8);
+      for (let i = 0; i < 3 && !(await decided(t)); i += 1) {
+        const { center, offset } = await t.state();
+        const deg = -offset;
+        const steps = Math.max(2, Math.ceil(Math.abs(deg) / 6));
+        const points = Array.from({ length: steps + 1 }, (_, k) => {
+          const a = -Math.PI / 2 + (((deg * k) / steps) * Math.PI) / 180;
+          return { x: center.x + Math.cos(a) * 110, y: center.y + Math.sin(a) * 110 };
+        });
+        await t.drag(points);
+        await t.run(16);
       }
-      await t.page.mouse.up();
     },
     async lose(t) {
       await t.idle();
     },
-    loseDetail: '덜 풀렸어요'
+    loseDetail: '못 열었어요'
   }
 };
