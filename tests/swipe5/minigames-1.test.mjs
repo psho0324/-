@@ -70,7 +70,7 @@ describe('부어!', () => {
     assert.ok(table.volume(0.5) < 0.5, '위가 넓은 컵은 반 높이까지 양이 적게 든다');
   });
 
-  test('점선 구간에서 떼면(0.2초 더 떨어진 뒤) 성공', () => {
+  test('점선 구간에서 떼면 성공', () => {
     for (const seed of [1, 2, 3]) {
       for (const level of [1, 6]) {
         const h = setupGame(pour, { level, seed });
@@ -78,9 +78,8 @@ describe('부어!', () => {
         h.down(100, 100);
         const { band } = h.state();
         const mid = (band[0] + band[1]) / 2;
-        h.until(() => h.state().projected >= mid - 0.004);
+        h.until(() => h.state().level >= mid - 0.004);
         h.up(100, 100);
-        h.advance(400);
         assert.equal(
           h.judge.verdict?.result,
           'win',
@@ -90,14 +89,27 @@ describe('부어!', () => {
     }
   });
 
+  test('떼는 순간 물이 바로 멈추고, 그 높이로 바로 판정한다', () => {
+    const h = setupGame(pour, { level: 1, seed: 1 });
+    h.go();
+    h.down();
+    h.advance(400);
+    const atRelease = h.state().level;
+    h.up();
+    assert.equal(h.judge.done, true, '뗀 순간 판정');
+    assert.equal(h.state().pouring, false);
+    assert.ok(Math.abs(h.state().level - atRelease) < 0.01, '뗀 뒤 더 차오르지 않음');
+    h.advance(300);
+    assert.ok(Math.abs(h.state().level - atRelease) < 0.01);
+  });
+
   test('스페이스바로도 붓는다', () => {
     const h = setupGame(pour, { level: 1, seed: 2 });
     h.go();
     h.key(' ');
     const { band } = h.state();
-    h.until(() => h.state().projected >= (band[0] + band[1]) / 2);
+    h.until(() => h.state().level >= (band[0] + band[1]) / 2);
     h.key(' ', 'keyup');
-    h.advance(400);
     assert.equal(h.judge.verdict?.result, 'win');
   });
 

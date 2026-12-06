@@ -31,7 +31,7 @@ export const solvers = {
     async win(t) {
       await t.press();
       const { band } = await t.state();
-      await t.until((mid) => window.__swipe5.state().projected >= mid, midOf(band));
+      await t.until((mid) => window.__swipe5.state().level >= mid, midOf(band));
       await t.release();
       await t.idle();
     },

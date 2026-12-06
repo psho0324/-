@@ -1,7 +1,6 @@
-// 부어! — 누르고 있으면 물이 나오고, 떼면 멈춥니다(뗀 뒤 0.2초 동안 조금 더 떨어짐).
+// 부어! — 누르고 있으면 물이 나오고, 떼는 순간 바로 멈추고 그 높이로 판정합니다.
 // 점선 구간 안에서 멈추면 성공, 넘치면 실패. 컵 모양에 따라 물 높이가 오르는 빠르기가 다릅니다.
 
-const DRIP_MS = 200; // 뗀 뒤 더 떨어지는 시간
 const SLICES = 120;
 
 // 컵 모양: 바닥(0)~위(1) 높이에서 폭(0~1)
@@ -134,7 +133,7 @@ export default {
 
     let volume = 0;
     let pouring = false;
-    let releasedAt = null;
+    let pouredAt = 0; // 마지막으로 물을 더한 시각(뗀 순간까지 빠짐없이 더하려고)
     let judged = false;
     const level = () => table.level(volume);
     const rate = 1 / fillSeconds; // 1초에 붓는 양(컵 전체 = 1)
@@ -146,9 +145,22 @@ export default {
         const part = outline(0, top);
         water.setAttribute('d', pathOf([...part.left, ...part.right.reverse()], true));
       }
-      const flowing = pouring || releasedAt !== null;
-      stream.setAttribute('visibility', flowing && !judged ? 'visible' : 'hidden');
+      stream.setAttribute('visibility', pouring && !judged ? 'visible' : 'hidden');
       stream.setAttribute('y2', yAt(top));
+    }
+
+    /** 지금 시각까지 나온 물을 더합니다. 넘치면 true */
+    function flow() {
+      const now = ctx.elapsed();
+      if (pouring) volume += rate * ((now - pouredAt) / 1000);
+      pouredAt = now;
+      if (volume < 1) return false;
+      volume = 1;
+      judged = true;
+      pouring = false;
+      draw();
+      ctx.lose('넘쳤어요');
+      return true;
     }
 
     function judge() {
@@ -161,41 +173,26 @@ export default {
     }
 
     ctx.onPress(() => {
-      if (releasedAt !== null || judged) return;
+      if (pouring || judged) return;
       pouring = true;
+      pouredAt = ctx.elapsed();
       label.textContent = '';
       ctx.sound('pour');
     });
+    // 떼는 순간 바로 멈추고 판정(뗀 뒤에 더 차오르지 않음)
     ctx.onRelease(() => {
-      if (!pouring) return;
+      if (!pouring || judged) return;
+      if (flow()) return;
       pouring = false;
-      releasedAt = ctx.elapsed();
+      judge();
     });
 
-    ctx.frame((dt) => {
-      if (judged) return;
-      const flowing = pouring || (releasedAt !== null && ctx.elapsed() - releasedAt < DRIP_MS);
-      if (flowing) volume += rate * dt;
-      if (volume >= 1) {
-        volume = 1;
-        judged = true;
-        draw();
-        ctx.lose('넘쳤어요');
-        return;
-      }
-      draw();
-      if (releasedAt !== null && ctx.elapsed() - releasedAt >= DRIP_MS) judge();
+    ctx.frame(() => {
+      if (judged || !pouring) return;
+      if (!flow()) draw();
     });
 
     draw();
-    ctx.expose(() => ({
-      kind,
-      level: level(),
-      band,
-      pouring,
-      rate,
-      // 지금 떼면 최종 높이(0.2초 더 떨어진 뒤)
-      projected: table.level(Math.min(1, volume + rate * (DRIP_MS / 1000)))
-    }));
+    ctx.expose(() => ({ kind, level: level(), band, pouring, rate }));
   }
 };
