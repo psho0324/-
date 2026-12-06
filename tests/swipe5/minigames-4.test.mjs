@@ -249,6 +249,24 @@ describe('받아!', () => {
     assert.deepEqual(h.judge.verdict, { result: 'lose', detail: '놓쳤어요', reason: 'lose' });
   });
 
+  test('최고 단계는 과일이 0.7초 안에 떨어지고 바구니가 좁다(1단계는 그대로)', () => {
+    const measure = (level) => {
+      const h = setupGame(catchGame, { level, seed: 1 });
+      h.go();
+      let shownAt = null;
+      for (let t = 0; shownAt === null && t < 2000; t += 4) {
+        if (h.state().fruits[0].y > -20) shownAt = t;
+        else h.advance(4);
+      }
+      return { fall: h.state().fruits[0].landAt - shownAt, width: h.state().basket.w };
+    };
+    const easy = measure(1);
+    const hard = measure(6);
+    assert.ok(easy.fall >= 1100 && easy.width >= 120, `1단계 ${easy.fall}ms ${easy.width}px`);
+    assert.ok(hard.fall <= 700 && hard.fall >= 600, `6단계 ${hard.fall}ms`);
+    assert.ok(hard.width <= 82, `6단계 바구니 ${hard.width}px`);
+  });
+
   test('모든 과일은 제한 시간 안에 떨어진다', () => {
     for (let seed = 1; seed <= 10; seed += 1)
       for (const level of [1, 6]) {

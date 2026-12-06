@@ -21,9 +21,9 @@ export default {
       leaf: ctx.color('--good', '#16a34a'),
       fruit: FRUIT_COLORS.map((name) => ctx.color(name, '#e11d48'))
     };
-    const basket = { x: w / 2, y: h * 0.84, w: ctx.tune(124, 86) };
+    const basket = { x: w / 2, y: h * 0.84, w: ctx.tune(124, 80) };
     const count = ctx.tuneInt(3, 5);
-    const fall = ctx.tune(1150, 800); // 위에서 바구니까지 떨어지는 시간(ms)
+    const fall = ctx.tune(1150, 680); // 위에서 바구니까지 떨어지는 시간(ms)
     const gap = clamp((ctx.duration - 300 - fall - 100) / Math.max(1, count - 1), 380, 700);
     const fruits = [];
     let x = ctx.random(40, w - 40);
