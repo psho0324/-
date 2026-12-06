@@ -26,33 +26,80 @@ describe('잘라!', () => {
     }
   });
 
-  test('한쪽으로 치우치면 실패(비율 표시)', () => {
-    const h = setupGame(cut, { level: 1, seed: 1 });
-    h.go();
+  /** 도형 위쪽을 지나는 치우친 선 */
+  const offCenter = (h) => {
     const { center, shape } = h.state();
     const top = Math.min(...shape.map((p) => p.y));
     const y = top + (center.y - top) * 0.4;
-    h.drag([
+    return [
       { x: 10, y },
       { x: 300, y }
-    ]);
-    assert.equal(h.judge.verdict.result, 'lose');
-    assert.match(h.judge.verdict.detail, /^\d+ : \d+$/);
+    ];
+  };
+  const throughCenter = ({ center }) => [
+    { x: center.x - 60, y: center.y + 10 },
+    { x: center.x, y: center.y },
+    { x: center.x + 60, y: center.y - 10 }
+  ];
+
+  test('치우치게 잘라도 바로 끝나지 않고, 비율을 잠깐 보여 준 뒤 다시 그어 반반이면 성공', () => {
+    const h = setupGame(cut, { level: 1, seed: 1 });
+    h.go();
+    h.drag(offCenter(h));
+    assert.equal(h.judge.done, false, '시간 안이면 다시 도전');
+    assert.equal(h.state().tries, 1);
+    assert.match(h.root.allText(), /\d+/, '비율 표시');
+    h.advance(600);
+    assert.equal(h.state().retrying, false);
+    assert.equal(h.root.querySelectorAll('.cut-shape').length, 1, '도형이 다시 온전하게');
+    h.drag(throughCenter(h.state()));
+    assert.deepEqual(h.judge.verdict, { result: 'win', detail: '50 : 50', reason: 'win' });
   });
 
-  test('도형을 비껴가면 실패, 아주 짧은 선은 다시 긋기', () => {
+  test('도형을 비껴가도 다시, 아주 짧은 선은 무시, 결과를 보여 주는 동안 그은 선도 무시', () => {
     const h = setupGame(cut, { level: 3, seed: 2 });
     h.go();
     h.drag([
       { x: 100, y: 100 },
       { x: 110, y: 100 }
     ]);
-    assert.equal(h.judge.done, false, '짧은 선은 무시');
+    assert.equal(h.state().tries, 0, '짧은 선은 무시');
     h.drag([
       { x: 0, y: 5 },
       { x: 300, y: 5 }
     ]);
-    assert.deepEqual(h.judge.verdict, { result: 'lose', detail: '안 잘렸어요', reason: 'lose' });
+    assert.equal(h.judge.done, false);
+    assert.equal(h.state().tries, 1);
+    h.drag(throughCenter(h.state()));
+    assert.equal(h.state().tries, 1, '보여 주는 동안은 무시');
+    assert.equal(h.judge.done, false);
+  });
+
+  test('시간 안에 반반을 못 만들면 마지막 결과로 실패', () => {
+    const ratio = setupGame(cut, { level: 1, seed: 1 });
+    ratio.go();
+    ratio.drag(offCenter(ratio));
+    ratio.advance(ratio.duration);
+    assert.equal(ratio.judge.verdict.result, 'lose');
+    assert.match(ratio.judge.verdict.detail, /^\d+ : \d+$/);
+
+    const miss = setupGame(cut, { level: 1, seed: 1 });
+    miss.go();
+    miss.drag([
+      { x: 0, y: 5 },
+      { x: 300, y: 5 }
+    ]);
+    miss.advance(miss.duration);
+    assert.deepEqual(miss.judge.verdict, {
+      result: 'lose',
+      detail: '안 잘렸어요',
+      reason: 'lose'
+    });
+
+    const idle = setupGame(cut, { level: 1, seed: 1 });
+    idle.go();
+    idle.advance(idle.duration);
+    assert.equal(idle.judge.verdict.detail, '시간 초과');
   });
 
   test('단계가 오르면 허용 오차가 줄어든다', () => {

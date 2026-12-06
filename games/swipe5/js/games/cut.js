@@ -1,9 +1,11 @@
-// 잘라! — 선을 한 번 그어 도형을 넓이 50:50으로 자르기
+// 잘라! — 선을 그어 도형을 넓이 50:50으로 자르기
 // 그은 선은 양쪽으로 끝없이 늘어난 직선으로 보고 자릅니다. 결과 비율을 보여 줍니다.
+// 빗나가거나 치우치면 결과를 잠깐 보여 준 뒤 같은 도형으로 다시 도전(시간이 다 될 때까지).
 
 import { centroid, distance, polygonArea, regularPolygon, splitPolygon } from '../lib/geometry.js';
 
 const MIN_DRAG = 24; // 이보다 짧게 움직이면 긋지 않은 것으로 봅니다.
+const RETRY_MS = 500; // 실패한 결과를 보여 주는 시간(그동안 긋기 무시)
 const toPath = (points) =>
   'M' + points.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L') + 'Z';
 
@@ -12,7 +14,7 @@ export default {
   word: '잘라!',
   hint: '선을 그어 반반으로',
   type: 'drag',
-  time: { base: 3000, min: 2000 },
+  time: { base: 3500, min: 2600 },
   styles: `
     .game--cut .cut-shape, .game--cut .cut-piece {
       fill: var(--yellow); stroke: var(--ink); stroke-width: 4; stroke-linejoin: round;
@@ -24,6 +26,10 @@ export default {
     .game--cut .cut-label {
       font: 900 30px system-ui, sans-serif; fill: var(--ink); text-anchor: middle;
       dominant-baseline: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 6px;
+    }
+    .game--cut .cut-note {
+      position: absolute; left: 0; right: 0; bottom: 6%; margin: 0; text-align: center;
+      font-size: 20px; font-weight: 800; color: var(--muted); pointer-events: none;
     }
     @keyframes cut-apart { from { translate: 0 0; } to { translate: var(--dx) var(--dy); } }
   `,
@@ -54,9 +60,14 @@ export default {
     const scene = ctx.scene();
     const body = ctx.svg('path', { d: toPath(shape), class: 'cut-shape' }, scene);
     const line = ctx.svg('line', { class: 'cut-line', visibility: 'hidden' }, scene);
+    const note = ctx.el('p', { className: 'cut-note', text: '' });
     let from = null;
     let to = null;
     let share = null;
+    let tries = 0;
+    let retrying = false;
+    let last = null; // 마지막 실패 문구(시간이 다 되면 이것으로 실패)
+    let shown = []; // 실패 결과로 잠깐 보여 준 조각·숫자
 
     function drawLine(a, b) {
       const len = distance(a, b) || 1;
@@ -72,6 +83,7 @@ export default {
 
     function showPieces(pieces, a, b, small) {
       body.remove();
+      shown = [];
       const len = distance(a, b);
       const nx = (-(b.y - a.y) / len) * 10;
       const ny = ((b.x - a.x) / len) * 10;
@@ -79,28 +91,49 @@ export default {
       pieces.forEach((piece, i) => {
         const sign = i === 0 ? 1 : -1;
         const path = ctx.svg('path', { d: toPath(piece), class: 'cut-piece' }, scene);
+        shown.push(path);
         path.style.setProperty('--dx', `${nx * sign}px`);
         path.style.setProperty('--dy', `${ny * sign}px`);
         const c = centroid(piece);
-        ctx.svg(
+        const label = ctx.svg(
           'text',
           { x: c.x + nx * sign, y: c.y + ny * sign, class: 'cut-label' },
           scene
-        ).textContent = String(i === smaller ? small : 100 - small);
+        );
+        label.textContent = String(i === smaller ? small : 100 - small);
+        shown.push(label);
       });
       scene.append(line);
     }
 
+    /** 실패: 결과를 잠깐 보여 주고 같은 도형으로 되돌려 다시 긋게 합니다. */
+    function retry(detail) {
+      tries += 1;
+      last = detail;
+      retrying = true;
+      note.textContent = `${detail} · 다시!`;
+      ctx.sound('miss');
+      ctx.after(RETRY_MS, () => {
+        shown.forEach((node) => node.remove());
+        shown = [];
+        if (!body.parentNode) scene.prepend(body);
+        line.setAttribute('visibility', 'hidden');
+        retrying = false;
+      });
+    }
+
     ctx.onDrag({
       start(p) {
-        from = p;
-        to = p;
+        from = retrying ? null : p;
+        to = from;
       },
       move(p) {
+        if (!from) return;
         to = p;
         if (distance(from, to) >= MIN_DRAG) drawLine(from, to);
       },
       end(p) {
+        if (!from) return; // 결과를 보여 주는 동안 시작한 선은 무시
         to = p;
         if (distance(from, to) < MIN_DRAG) {
           line.setAttribute('visibility', 'hidden');
@@ -109,8 +142,7 @@ export default {
         drawLine(from, to);
         const split = splitPolygon(shape, from, to);
         if (!split.cut) {
-          ctx.sound('miss');
-          ctx.lose('안 잘렸어요');
+          retry('안 잘렸어요');
           return;
         }
         ctx.sound('swish');
@@ -118,11 +150,16 @@ export default {
         share = small;
         showPieces(split.pieces, from, to, small);
         const detail = `${small} : ${100 - small}`;
-        if (50 - small <= tolerance) ctx.win(detail);
-        else ctx.lose(detail);
+        if (50 - small <= tolerance) {
+          note.textContent = '';
+          ctx.win(detail);
+        } else retry(detail);
       }
     });
 
-    ctx.expose(() => ({ shape, center, tolerance, share }));
+    // 시간이 다 되면 마지막 시도 결과로 실패(한 번도 안 그었으면 '시간 초과')
+    ctx.onTimeout(() => last && ctx.lose(last));
+
+    ctx.expose(() => ({ shape, center, tolerance, share, tries, retrying }));
   }
 };
