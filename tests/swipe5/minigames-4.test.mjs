@@ -95,6 +95,40 @@ describe('뽑아!', () => {
     assert.ok(sizeAt[1] > sizeAt[6], '단계가 오르면 초록이 좁아짐');
   });
 
+  /** 누른 뒤 ms마다 게이지 값 */
+  function powers(level, times) {
+    const h = setupGame(pull, { level, seed: 1 });
+    h.go();
+    h.down();
+    let at = 0;
+    return times.map((t) => {
+      h.advance(t - at);
+      at = t;
+      return h.state().power;
+    });
+  }
+
+  test('게이지는 일정한 빠르기로 오르내린다(초록이 어디 있든 맞추기 어려움이 같게)', () => {
+    for (const level of [1, 6]) {
+      const [p1, p2, p3] = powers(level, [32, 96, 160]);
+      const d1 = p2 - p1;
+      const d2 = p3 - p2;
+      assert.ok(d1 > 0 && d2 > 0, '오르는 중');
+      assert.ok(Math.abs(d1 - d2) < 0.005, `L${level} 같은 시간에 같은 만큼: ${d1} vs ${d2}`);
+    }
+  });
+
+  test('최고 단계에서도 게이지가 초록을 지나는 시간이 0.06초 이상', () => {
+    const windowMs = (level) => {
+      const [p1, p2] = powers(level, [32, 96]);
+      const [z0, z1] = setupGame(pull, { level, seed: 1 }).state().zone;
+      return (z1 - z0) / ((p2 - p1) / 64);
+    };
+    assert.ok(windowMs(6) >= 60, `6단계 ${windowMs(6).toFixed(0)}ms`);
+    assert.ok(windowMs(1) >= 120, `1단계 ${windowMs(1).toFixed(0)}ms`);
+    assert.ok(windowMs(6) < windowMs(1), '단계가 오르면 어려워짐');
+  });
+
   test('누르고 있지 않으면 게이지가 움직이지 않고, 계속 누르고만 있으면 시간 초과', () => {
     const h = setupGame(pull, { level: 1, seed: 1 });
     h.go();
