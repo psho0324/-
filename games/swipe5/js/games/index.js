@@ -12,9 +12,13 @@ import pop from './pop.js';
 import stop from './stop.js';
 import wait from './wait.js';
 // 누르고 떼기·연타
+import dart from './dart.js';
 import pour from './pour.js';
+import pull from './pull.js';
 import pump from './pump.js';
 // 드래그
+import catchGame from './catch.js';
+import circle from './circle.js';
 import cut from './cut.js';
 import dodge from './dodge.js';
 
@@ -32,7 +36,11 @@ export default [
   // 누르고 떼기·연타
   pour,
   pump,
+  dart,
+  pull,
   // 드래그
   cut,
-  dodge
+  dodge,
+  circle,
+  catchGame
 ];

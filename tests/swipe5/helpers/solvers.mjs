@@ -233,5 +233,97 @@ export const solvers = {
       await t.idle();
     },
     loseDetail: '막지 못했어요'
+  },
+
+  dart: {
+    async win(t) {
+      await t.until(
+        () => {
+          const s = window.__swipe5.state();
+          return Math.abs(s.arrivalX - s.centerX) < s.target.r * 0.4;
+        },
+        undefined,
+        { step: 8 }
+      );
+      await t.page.keyboard.press('Space');
+    },
+    async lose(t) {
+      await t.until(() => {
+        const s = window.__swipe5.state();
+        return Math.abs(s.arrivalX - s.centerX) > s.target.r * 2.5;
+      });
+      await t.click(40, 40);
+      await t.idle();
+    },
+    loseDetail: '빗나갔어요'
+  },
+
+  pull: {
+    async win(t) {
+      await t.press();
+      await t.until(
+        () => {
+          const { power, zone } = window.__swipe5.state();
+          return power > zone[0] + 0.02 && power < zone[1] - 0.02;
+        },
+        undefined,
+        { step: 8 }
+      );
+      await t.release();
+    },
+    async lose(t) {
+      await t.press();
+      await t.run(32);
+      await t.release();
+    },
+    loseDetail: '꿈쩍도 안 해요'
+  },
+
+  circle: {
+    async win(t) {
+      const box = await t.stage();
+      const ring = Array.from({ length: 41 }, (_, i) => {
+        const a = (i / 40) * Math.PI * 2;
+        return { x: box.width / 2 + Math.cos(a) * 110, y: box.height / 2 + Math.sin(a) * 110 };
+      });
+      await t.drag(ring);
+    },
+    async lose(t) {
+      const box = await t.stage();
+      const arc = Array.from({ length: 21 }, (_, i) => {
+        const a = (i / 40) * Math.PI * 2;
+        return { x: box.width / 2 + Math.cos(a) * 110, y: box.height / 2 + Math.sin(a) * 110 };
+      });
+      await t.drag(arc);
+    },
+    loseDetail: '한 바퀴 다 그려요'
+  },
+
+  catch: {
+    async win(t) {
+      const box = await t.stage();
+      let finger = box.width / 2;
+      await t.page.mouse.move(...t.at(finger, box.height * 0.6));
+      await t.page.mouse.down();
+      for (let i = 0; i < 400 && !(await decided(t)); i += 1) {
+        const move = await t.page.evaluate(() => {
+          const { basket, fruits } = window.__swipe5.state();
+          const next = fruits
+            .filter((f) => f.state === 'falling')
+            .sort((a, b) => a.landAt - b.landAt)[0];
+          return next ? (next.x - basket.x) / 1.1 : 0;
+        });
+        if (Math.abs(move) > 0.5) {
+          finger += move;
+          await t.page.mouse.move(...t.at(finger, box.height * 0.6));
+        }
+        await t.run(16);
+      }
+      await t.page.mouse.up();
+    },
+    async lose(t) {
+      await t.idle();
+    },
+    loseDetail: '놓쳤어요'
   }
 };
