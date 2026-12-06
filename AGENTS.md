@@ -46,8 +46,9 @@
 | --- | --- |
 | `index.html`, `app.js`, `backend.js`, `config.js`, `projects.js`, `journal.js`, `categories.js`, `style.css`, `404.html` | 공개 홈페이지. `config.js`에는 Supabase 공개 주소·publishable key와 다운로드 정보가 있습니다 |
 | `admin.html`, `admin.js`, `admin.css` | 관리자 화면 |
-| `scripts/` | 캐시 키 갱신(`version-assets.py`)과 정적 페이지 빌드(`build.cjs`) |
-| `tests/` | 홈페이지·SQL·빌드·저장소 규칙 테스트 |
+| `scripts/` | 캐시 키 갱신(`version-assets.py`)과 정적 페이지 빌드(`build.cjs`). `build-games.cjs`는 `games/`의 웹게임 공개 파일을 `dist/games/`로 복사하고 서비스 워커 파일 목록·버전을 채웁니다 |
+| `games/swipe5/` | 모바일 웹게임 **넘기는 5초 게임**(엔진 `js/engine/`, 미니게임 `js/games/` 파일 하나씩). 설명은 `games/swipe5/README.md` |
+| `tests/` | 홈페이지·SQL·빌드·저장소 규칙 테스트. `tests/swipe5/`는 웹게임 단위·브라우저 검사 |
 | `supabase/schema.sql`, `supabase/migrations/` | 데이터베이스 SQL. 번호 순서로 적용합니다 |
 | `supabase/tests/` | 플래너 동기화 SQL 테스트(PGlite) |
 | `desktop/main.js`, `preload.js`, `store.js`, `sync-service.js`, `account-service.js`, `reminders.js`, `updater.js`, `app-return.js`, `diagnostics.js` | 앱 본체(Electron 메인 프로세스) |
@@ -64,7 +65,8 @@
 
 ```bash
 npm ci
-npm test                    # 저장소 규칙·SQL·홈페이지·브라우저·빌드 검사
+npm test                    # 저장소 규칙·SQL·홈페이지·브라우저·빌드·웹게임 검사
+npm run test:swipe5         # 웹게임(넘기는 5초 게임)만 검사
 npm run test:planner-sync   # 플래너 동기화 SQL 검사
 npm run build               # 정적 페이지 빌드
 ```

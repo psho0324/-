@@ -8,6 +8,7 @@
 
 - **홈페이지(루트)**: GitHub Pages 정적 사이트 + Supabase. `index.html`·`app.js`(공개 화면), `admin.html`·`admin.js`(관리자), `backend.js`(Supabase 호출), `config.js`(공개 설정).
 - **내 플래너(`desktop/`)**: Windows용 Electron 앱(순수 JavaScript, 프레임워크 없음). 일정·할 일·목표 관리, 자동 업데이트, 계정 동기화.
+- **웹게임(`games/swipe5/`)**: 모바일 웹게임 "넘기는 5초 게임"(프레임워크 없음, 엔진과 미니게임 파일 분리). 빌드 때 `scripts/build-games.cjs`가 `dist/games/`로 복사. 설명은 `games/swipe5/README.md`.
 - **DB(`supabase/`)**: `schema.sql`과 `migrations/002~004`. 004는 플래너 동기화용.
 - **CI(`.github/workflows/`)**: `checks.yml`(홈페이지 테스트·빌드), `desktop.yml`(플래너 Windows 빌드·설치 검사), `pages.yml`(Pages 배포).
 
@@ -18,7 +19,8 @@
 ```sh
 npm ci
 npx playwright install chromium
-npm test        # DB·저장 함수·브라우저·빌드 테스트
+npm test        # DB·저장 함수·브라우저·빌드·웹게임 테스트
+npm run test:swipe5    # 웹게임만
 npm run build   # dist/ 생성
 npm run test:planner-sync
 ```

@@ -1,7 +1,8 @@
 // Build static project detail pages using published data only. No administrator token is used.
 const fs = require('node:fs'),
   path = require('node:path'),
-  vm = require('node:vm');
+  vm = require('node:vm'),
+  { buildGames } = require('./build-games.cjs');
 const root = path.join(__dirname, '..'),
   dist = path.join(root, 'dist'),
   site = 'https://psho0324.github.io/-/';
@@ -30,7 +31,8 @@ const escape = (value) =>
   ])
     fs.copyFileSync(path.join(root, name), path.join(dist, name));
   fs.cpSync(path.join(root, 'supabase'), path.join(dist, 'supabase'), { recursive: true });
-  const urls = [site];
+  const games = buildGames({ root, out: dist });
+  const urls = [site, ...games.map((game) => site + 'games/' + game.name + '/')];
   let total = 0;
   if (process.env.WORKSPACE_SNAPSHOT === '1') {
     const context = { window: {} };
@@ -109,7 +111,13 @@ const escape = (value) =>
     path.join(dist, 'robots.txt'),
     'User-agent: *\nAllow: /\nDisallow: /-/admin.html\nSitemap: ' + site + 'sitemap.xml\n'
   );
-  console.log('Built website and ' + (urls.length - 1) + ' published project detail pages.');
+  console.log(
+    'Built website, ' +
+      games.length +
+      ' web game(s) and ' +
+      (urls.length - 1 - games.length) +
+      ' published project detail pages.'
+  );
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;
