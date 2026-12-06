@@ -82,6 +82,23 @@ describe('입력', () => {
     assert.deepEqual(dirs, ['up', 'left']);
   });
 
+  test('키 누르기·떼기(onKey·onKeyUp): 길게 누를 때 반복 입력은 한 번만', () => {
+    const seen = [];
+    const h = setupGame(
+      game((ctx) => {
+        ctx.onKey(['ArrowLeft', 'ArrowRight'], (event) => seen.push(`down ${event.key}`));
+        ctx.onKeyUp(['ArrowLeft', 'ArrowRight'], (event) => seen.push(`up ${event.key}`));
+      })
+    );
+    h.key('ArrowLeft', 'keyup');
+    h.go();
+    h.key('ArrowLeft');
+    h.doc.dispatch('keydown', { key: 'ArrowLeft', repeat: true });
+    h.key('x', 'keyup');
+    h.key('ArrowLeft', 'keyup');
+    assert.deepEqual(seen, ['down ArrowLeft', 'up ArrowLeft']);
+  });
+
   test('드래그는 이전 점과 함께 이동을 알려 준다', () => {
     const moves = [];
     const h = setupGame(game((ctx) => ctx.onDrag({ move: (p, prev) => moves.push(p.x - prev.x) })));
@@ -104,6 +121,7 @@ describe('판정과 정리', () => {
         ctx.onSwipe(() => {});
         ctx.onPress(() => {});
         ctx.onKey('x', () => {});
+        ctx.onKeyUp('x', () => {});
         ctx.every(50, () => {});
         ctx.frame(() => {});
       })

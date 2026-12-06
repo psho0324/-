@@ -39,7 +39,7 @@
 - CSS는 `.game--<id>` 안에서만, `@keyframes` 이름은 `<id>-`로 시작합니다.
 - 어느 단계에서든 오류 없이 시작하고, 시간이 다 되면 판정이 나야 합니다.
 
-자주 쓰는 `ctx` 도구: `ctx.win('문구')`, `ctx.lose('문구')`, `ctx.tune(쉬움, 어려움)`, `ctx.byLevel([...])`, `ctx.onTap`, `ctx.onPress`/`onRelease`(손가락 하나 또는 스페이스바), `ctx.onDrag`, `ctx.onSwipe`(방향키 포함), `ctx.after`, `ctx.frame`, `ctx.scene()`(SVG), `ctx.canvas()`, `ctx.color('--good')`, `ctx.random`·`pick`·`shuffle`, `ctx.expose()`(테스트용 상태). 자세한 설명은 `js/engine/context.js`에 있습니다.
+자주 쓰는 `ctx` 도구: `ctx.win('문구')`, `ctx.lose('문구')`, `ctx.tune(쉬움, 어려움)`, `ctx.byLevel([...])`, `ctx.onTap`, `ctx.onPress`/`onRelease`(손가락 하나 또는 스페이스바), `ctx.onDrag`, `ctx.onSwipe`(방향키 포함), `ctx.onKey`/`onKeyUp`(키 누르기·떼기), `ctx.after`, `ctx.frame`, `ctx.scene()`(SVG), `ctx.canvas()`, `ctx.color('--good')`, `ctx.random`·`pick`·`shuffle`, `ctx.expose()`(테스트용 상태). 자세한 설명은 `js/engine/context.js`에 있습니다.
 
 ## 확인용 주소
 

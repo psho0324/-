@@ -121,25 +121,25 @@ describe('터뜨려!', () => {
 });
 
 describe('막아!', () => {
-  /** 공이 도착하기 직전에 그쪽을 탭 */
-  function defend(h, { early = 90 } = {}) {
-    const blocked = new Set();
+  const X = { left: 40, right: 320 };
+
+  /** 아직 안 온 공 중 가장 먼저 올 공 쪽을 손가락으로 누르고 있다가, 필요하면 반대쪽으로 밀기 */
+  function defend(h) {
+    let side = null;
     for (let t = 0; t < h.duration + 200 && !h.judge.done; t += 16) {
-      const { balls, now } = h.state();
-      const next = balls.find(
-        (b, i) => !blocked.has(i) && b.arriveAt - now <= early && b.arriveAt - now > 0
-      );
-      if (next) {
-        blocked.add(balls.indexOf(next));
-        h.tap(next.side === 'left' ? 40 : 320, 300);
+      const next = h.state().balls.find((b) => b.state === 'flying');
+      if (next && next.side !== side) {
+        if (side === null) h.down(X[next.side], 300);
+        else h.move(X[next.side], 300);
+        side = next.side;
       }
       h.advance(16);
     }
   }
 
-  test('공이 오는 쪽을 제때 탭해 방패로 다 막으면 성공', () => {
+  test('공이 오는 쪽을 누르고 있으면 막고, 손가락을 밀어 반대쪽도 막아 다 막으면 성공', () => {
     for (const level of [1, 3, 6]) {
-      for (const seed of [1, 2, 3]) {
+      for (const seed of [1, 2, 3, 4, 5]) {
         const h = setupGame(block, { level, seed });
         h.go();
         defend(h);
@@ -152,25 +152,40 @@ describe('막아!', () => {
     }
   });
 
-  test('공 수: 1단계 1개 → 최고 단계 3개, 도착 간격은 다시 막을 수 있을 만큼', () => {
-    assert.equal(setupGame(block, { level: 1 }).state().balls.length, 1);
-    for (let seed = 1; seed <= 10; seed += 1) {
-      const h = setupGame(block, { level: 6, seed });
-      const { balls } = h.state();
-      assert.equal(balls.length, 3);
-      for (let i = 1; i < balls.length; i += 1)
-        assert.ok(balls[i].arriveAt - balls[i - 1].arriveAt >= 600);
-      assert.ok(balls.at(-1).arriveAt < h.duration - 100);
+  test('일찍 눌러 둬도 떼기 전까지 방패는 계속 켜져 있다', () => {
+    const h = setupGame(block, { level: 1, seed: 1 });
+    h.go();
+    const first = h.state().balls[0];
+    h.down(X[first.side], 300);
+    h.until(() => h.state().balls[0].state !== 'flying');
+    assert.equal(h.state().balls[0].state, 'blocked');
+    assert.equal(h.state().shield, first.side);
+    h.up(X[first.side], 300);
+    assert.equal(h.state().shield, null, '떼면 방패가 내려감');
+  });
+
+  test('공 수는 1단계 2개 → 최고 단계 4개, 양쪽에서 오고, 옮길 시간이 있다', () => {
+    for (let seed = 1; seed <= 20; seed += 1) {
+      for (const [level, count] of [
+        [1, 2],
+        [6, 4]
+      ]) {
+        const h = setupGame(block, { level, seed });
+        const { balls } = h.state();
+        assert.equal(balls.length, count);
+        assert.ok(new Set(balls.map((b) => b.side)).size === 2, `L${level} seed${seed}: 양쪽`);
+        for (let i = 1; i < balls.length; i += 1)
+          assert.ok(balls[i].arriveAt - balls[i - 1].arriveAt >= 380);
+        assert.ok(balls.at(-1).arriveAt < h.duration - 100);
+      }
     }
   });
 
-  test('미리 눌러 두면(방패 0.3초) 소용없고, 반대쪽을 막으면 실패', () => {
-    const early = setupGame(block, { level: 1, seed: 1 });
-    early.go();
-    const ball = early.state().balls[0];
-    early.tap(ball.side === 'left' ? 40 : 320, 300);
-    early.advance(early.duration);
-    assert.deepEqual(early.judge.verdict, {
+  test('누르지 않거나, 반대쪽을 누르고 있거나, 다음 공 전에 떼면 실패', () => {
+    const idle = setupGame(block, { level: 1, seed: 1 });
+    idle.go();
+    idle.advance(idle.duration);
+    assert.deepEqual(idle.judge.verdict, {
       result: 'lose',
       detail: '막지 못했어요',
       reason: 'lose'
@@ -178,19 +193,34 @@ describe('막아!', () => {
 
     const wrong = setupGame(block, { level: 1, seed: 1 });
     wrong.go();
-    wrong.until(() => wrong.state().balls[0].arriveAt - wrong.state().now <= 80);
-    wrong.key(ball.side === 'left' ? 'ArrowRight' : 'ArrowLeft');
-    wrong.advance(300);
+    const ball = wrong.state().balls[0];
+    wrong.down(X[ball.side === 'left' ? 'right' : 'left'], 300);
+    wrong.advance(wrong.duration);
     assert.equal(wrong.judge.verdict?.detail, '막지 못했어요');
+
+    const early = setupGame(block, { level: 1, seed: 1 });
+    early.go();
+    early.down(X[ball.side], 300);
+    early.until(() => early.state().blocked === 1);
+    early.up(X[ball.side], 300);
+    early.advance(early.duration);
+    assert.equal(early.judge.verdict?.detail, '막지 못했어요');
   });
 
-  test('방향키로도 막는다', () => {
-    const h = setupGame(block, { level: 1, seed: 1 });
+  test('방향키(←·→)를 누르고 있는 동안 막는다', () => {
+    const h = setupGame(block, { level: 1, seed: 2 });
     h.go();
-    const ball = h.state().balls[0];
-    h.until(() => h.state().balls[0].arriveAt - h.state().now <= 80);
-    h.key(ball.side === 'left' ? 'ArrowLeft' : 'ArrowRight');
-    h.advance(400);
+    const key = { left: 'ArrowLeft', right: 'ArrowRight' };
+    let held = null;
+    for (let t = 0; t < h.duration && !h.judge.done; t += 16) {
+      const next = h.state().balls.find((b) => b.state === 'flying');
+      if (next && next.side !== held) {
+        if (held) h.key(key[held], 'keyup');
+        h.key(key[next.side]);
+        held = next.side;
+      }
+      h.advance(16);
+    }
     assert.equal(h.judge.verdict?.result, 'win');
   });
 });

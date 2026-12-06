@@ -33,7 +33,7 @@ test('미니게임 21개가 등록되고 id·지시 단어가 겹치지 않는�
   assert.equal(registry.ids().length, games.length);
   const perType = Object.fromEntries(Object.keys(GAME_TYPES).map((type) => [type, 0]));
   for (const game of games) perType[game.type] += 1;
-  assert.deepEqual(perType, { tap: 9, press: 4, drag: 5, swipe: 3 });
+  assert.deepEqual(perType, { tap: 8, press: 5, drag: 5, swipe: 3 });
   assert.equal(new Set(games.map((g) => g.word)).size, games.length);
 });
 

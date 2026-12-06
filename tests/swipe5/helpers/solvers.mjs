@@ -215,19 +215,21 @@ export const solvers = {
   },
 
   block: {
+    // 다음에 올 공 쪽 방향키를 누르고 있다가, 다음 공이 반대쪽이면 바꿔 누르기
     async win(t) {
-      const done = new Set();
+      const key = { left: 'ArrowLeft', right: 'ArrowRight' };
+      let held = null;
       for (let i = 0; i < 300 && !(await decided(t)); i += 1) {
-        const { balls, now } = await t.state();
-        const index = balls.findIndex(
-          (b, k) => !done.has(k) && b.arriveAt - now <= 90 && b.arriveAt - now > 0
-        );
-        if (index >= 0) {
-          done.add(index);
-          await t.page.keyboard.press(balls[index].side === 'left' ? 'ArrowLeft' : 'ArrowRight');
+        const { balls } = await t.state();
+        const next = balls.find((b) => b.state === 'flying');
+        if (next && next.side !== held) {
+          if (held) await t.page.keyboard.up(key[held]);
+          await t.page.keyboard.down(key[next.side]);
+          held = next.side;
         }
         await t.run(16);
       }
+      if (held) await t.page.keyboard.up(key[held]);
     },
     async lose(t) {
       await t.idle();

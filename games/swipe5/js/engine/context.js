@@ -338,6 +338,16 @@ export function createGameContext({
     });
   }
 
+  /** 키를 뗄 때(onKey와 짝: 누르고 있는 동안만 하는 동작에) */
+  function onKeyUp(keys, fn) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    return on(doc, 'keyup', (event) => {
+      if (!list.includes(event.key)) return;
+      event.preventDefault();
+      fn(event);
+    });
+  }
+
   // ── 그리기 ──
   function applyOptions(node, options, isSvg) {
     if (options.className) {
@@ -439,6 +449,7 @@ export function createGameContext({
     onDrag,
     onSwipe,
     onKey,
+    onKeyUp,
     after: (ms, fn) => timer('after', ms, fn),
     every: (ms, fn) => timer('every', ms, fn),
     frame,
