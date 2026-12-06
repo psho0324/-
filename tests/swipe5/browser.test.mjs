@@ -102,7 +102,7 @@ function tools(page) {
     },
     /** 요소 가운데를 클릭(가짜 시계에서는 page.click의 '움직임 멈춤' 기다리기가 끝나지 않아 좌표로 누름) */
     async clickEl(selector) {
-      const b = await page.locator(selector).boundingBox();
+      const b = await page.locator(`.card.is-current ${selector}`).first().boundingBox();
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     },
     async drag(points) {

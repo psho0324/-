@@ -168,5 +168,70 @@ export const solvers = {
       await t.page.keyboard.press(answer === 'left' ? 'ArrowRight' : 'ArrowLeft');
     },
     loseDetail: /^큰 쪽은 /
+  },
+
+  color: {
+    async win(t) {
+      const { ink } = await t.state();
+      await t.clickEl(`[data-color="${ink}"]`);
+    },
+    async lose(t) {
+      const { word } = await t.state();
+      await t.clickEl(`[data-color="${word}"]`);
+    },
+    loseDetail: /^글자 색은 /
+  },
+
+  memory: {
+    async win(t) {
+      await t.until(() => window.__swipe5.state().ready);
+      const { sequence } = await t.state();
+      for (const i of sequence) {
+        await t.clickEl(`[data-cell="${i}"]`);
+        await t.run(60);
+      }
+    },
+    async lose(t) {
+      await t.until(() => window.__swipe5.state().ready);
+      const { sequence } = await t.state();
+      await t.clickEl(`[data-cell="${sequence[1]}"]`);
+    },
+    loseDetail: '순서가 달라요'
+  },
+
+  pop: {
+    async win(t) {
+      const { total } = await t.state();
+      for (let i = 0; i < total; i += 1) {
+        await t.clickEl(`[data-bubble="${i}"]`);
+        await t.run(40);
+      }
+    },
+    async lose(t) {
+      await t.clickEl('[data-bubble="0"]');
+      await t.idle();
+    },
+    loseDetail: /^1 \/ \d+$/
+  },
+
+  block: {
+    async win(t) {
+      const done = new Set();
+      for (let i = 0; i < 300 && !(await decided(t)); i += 1) {
+        const { balls, now } = await t.state();
+        const index = balls.findIndex(
+          (b, k) => !done.has(k) && b.arriveAt - now <= 90 && b.arriveAt - now > 0
+        );
+        if (index >= 0) {
+          done.add(index);
+          await t.page.keyboard.press(balls[index].side === 'left' ? 'ArrowLeft' : 'ArrowRight');
+        }
+        await t.run(16);
+      }
+    },
+    async lose(t) {
+      await t.idle();
+    },
+    loseDetail: '막지 못했어요'
   }
 };
