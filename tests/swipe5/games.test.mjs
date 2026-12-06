@@ -29,7 +29,11 @@ function parseCss(css) {
 
 test('미니게임 21개가 등록되고 id·지시 단어가 겹치지 않는다', () => {
   const registry = createRegistry(games);
+  assert.equal(games.length, 21);
   assert.equal(registry.ids().length, games.length);
+  const perType = Object.fromEntries(Object.keys(GAME_TYPES).map((type) => [type, 0]));
+  for (const game of games) perType[game.type] += 1;
+  assert.deepEqual(perType, { tap: 9, press: 4, drag: 5, swipe: 3 });
   assert.equal(new Set(games.map((g) => g.word)).size, games.length);
 });
 

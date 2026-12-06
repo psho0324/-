@@ -21,6 +21,11 @@ import catchGame from './catch.js';
 import circle from './circle.js';
 import cut from './cut.js';
 import dodge from './dodge.js';
+import shadow from './shadow.js';
+// 스와이프·돌리기
+import screw from './screw.js';
+import shoot from './shoot.js';
+import swipe from './swipe.js';
 
 export default [
   // 탭
@@ -42,5 +47,10 @@ export default [
   cut,
   dodge,
   circle,
-  catchGame
+  catchGame,
+  shadow,
+  // 스와이프·돌리기
+  swipe,
+  shoot,
+  screw
 ];

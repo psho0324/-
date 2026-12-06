@@ -325,5 +325,106 @@ export const solvers = {
       await t.idle();
     },
     loseDetail: '놓쳤어요'
+  },
+
+  shadow: {
+    async win(t) {
+      const box = await t.stage();
+      const { player, scale } = await t.state();
+      const center = { x: player.x, y: player.y - 110 };
+      let finger = { x: box.width / 2, y: box.height / 2 };
+      await t.page.mouse.move(...t.at(finger.x, finger.y));
+      await t.page.mouse.down();
+      let angle = Math.PI / 2;
+      for (let i = 0; i < 400 && !(await decided(t)); i += 1) {
+        angle += 2.4 * 0.016;
+        const want = { x: center.x + Math.cos(angle) * 110, y: center.y + Math.sin(angle) * 110 };
+        const now = (await t.state()).player;
+        finger = {
+          x: finger.x + (want.x - now.x) / scale,
+          y: finger.y + (want.y - now.y) / scale
+        };
+        await t.page.mouse.move(...t.at(finger.x, finger.y));
+        await t.run(16);
+      }
+      await t.page.mouse.up();
+    },
+    async lose(t) {
+      await t.idle();
+    },
+    loseDetail: '잡혔어요'
+  },
+
+  swipe: {
+    async win(t) {
+      const box = await t.stage();
+      const { arrows } = await t.state();
+      const delta = { up: [0, -70], down: [0, 70], left: [-70, 0], right: [70, 0] };
+      for (const dir of arrows) {
+        const [dx, dy] = delta[dir];
+        await t.drag([
+          { x: box.width / 2, y: box.height / 2 },
+          { x: box.width / 2 + dx, y: box.height / 2 + dy }
+        ]);
+        await t.run(40);
+      }
+    },
+    async lose(t) {
+      const { arrows } = await t.state();
+      const wrong = { up: 'ArrowDown', down: 'ArrowUp', left: 'ArrowRight', right: 'ArrowLeft' };
+      await t.page.keyboard.press(wrong[arrows[0]]);
+    },
+    loseDetail: '방향이 달라요'
+  },
+
+  shoot: {
+    async win(t) {
+      await t.until(
+        () => {
+          const s = window.__swipe5.state();
+          return Math.abs(s.arrivalGoalX - s.ball.x) < s.goal.w * 0.2;
+        },
+        undefined,
+        { step: 8 }
+      );
+      const { ball } = await t.state();
+      await t.drag([
+        { x: ball.x, y: ball.y },
+        { x: ball.x, y: ball.y - 80 }
+      ]);
+      await t.idle();
+    },
+    async lose(t) {
+      const { ball } = await t.state();
+      await t.drag([
+        { x: ball.x, y: ball.y },
+        { x: ball.x + 70, y: ball.y - 60 }
+      ]);
+      await t.idle();
+    },
+    loseDetail: '빗나갔어요'
+  },
+
+  screw: {
+    async win(t) {
+      const { center, need } = await t.state();
+      const steps = Math.ceil((need / 360 + 0.15) * 36);
+      const at = (i) => {
+        const a = Math.PI / 2 - (i / 36) * Math.PI * 2;
+        return t.at(center.x + Math.cos(a) * 110, center.y + Math.sin(a) * 110);
+      };
+      await t.stage();
+      await t.page.mouse.move(...at(0));
+      await t.page.mouse.down();
+      for (let i = 1; i <= steps && !(await decided(t)); i += 1) {
+        await t.page.mouse.move(...at(i));
+        await t.run(8);
+      }
+      await t.page.mouse.up();
+    },
+    async lose(t) {
+      await t.idle();
+    },
+    loseDetail: '덜 풀렸어요'
   }
 };
