@@ -379,4 +379,26 @@ describe('설치·오프라인(PWA)', () => {
     await context.setOffline(false);
     await context.close();
   });
+
+  test('서비스 워커를 막아 둔 곳(미리보기 창·일부 브라우저)에서도 게임은 시작된다', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 780 } });
+    // 샌드박스 iframe 등에서는 navigator.serviceWorker를 읽기만 해도 SecurityError가 납니다.
+    await context.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'serviceWorker', {
+        configurable: true,
+        get() {
+          throw new DOMException('The document is sandboxed', 'SecurityError');
+        }
+      });
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(base);
+    await page.waitForLoadState('load');
+    assert.deepEqual(errors, []);
+    assert.equal(await page.locator('[data-boot-warning]').count(), 0);
+    assert.equal(await visible(page, 'home'), true);
+    await context.close();
+  });
 });

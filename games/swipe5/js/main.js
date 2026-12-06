@@ -227,8 +227,13 @@ window.addEventListener('beforeinstallprompt', (event) => {
 window.addEventListener('appinstalled', () => ($('[data-action="install"]').hidden = true));
 
 // 오프라인 실행(서비스 워커). 홈페이지에는 영향 없도록 이 폴더 범위에서만 동작합니다.
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+// 미리보기 창(샌드박스 iframe) 등에서는 읽기만 해도 오류가 나므로, 실패해도 게임은 그대로 시작합니다.
+try {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+} catch {
+  // 오프라인 실행만 빠집니다.
 }
 
 // 테스트·디버그: ?test 주소에서만 상태를 보여 줍니다.
