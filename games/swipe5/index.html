@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>넘기는 5초 게임</title>
+    <meta
+      name="description"
+      content="쇼츠처럼 넘어가는 1~3초 미니게임 21종. 한 단어 지시를 보고 바로!"
+    />
+    <meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1118" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="넘기는 5초" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- /-/games/swipe5/ 아래에서 열리므로 경로는 모두 상대 경로입니다. -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="css/app.css" />
+    <script type="module" src="./js/main.js"></script>
+  </head>
+  <body>
+    <main class="app" id="app">
+      <p class="boot-warning" data-boot-warning>
+        게임을 불러오는 중입니다. 계속 이 글이 보이면 웹 서버 주소(예: npm start)로 열어 주세요.
+      </p>
+
+      <!-- 처음 화면: 누르는 버튼은 엄지가 닿는 아래쪽에 모았습니다. -->
+      <section class="screen screen--home" data-screen="home" hidden>
+        <div class="home__top">
+          <p class="kicker">한 단어 보고 1초 안에!</p>
+          <h1 class="logo">넘기는<br /><span class="logo__big">5초</span> 게임</h1>
+          <p class="home__best">최고 기록 <strong data-best>0</strong>점</p>
+        </div>
+        <div class="home__bottom">
+          <button class="btn btn--primary btn--huge" type="button" data-action="start">시작</button>
+          <div class="row">
+            <button class="btn" type="button" data-action="practice">연습</button>
+            <button class="btn" type="button" data-action="settings">설정</button>
+          </div>
+          <button class="btn btn--ghost" type="button" data-action="install" hidden>
+            홈 화면에 설치
+          </button>
+        </div>
+      </section>
+
+      <section class="screen screen--list" data-screen="practice" hidden>
+        <header class="bar">
+          <button class="icon-btn" type="button" data-action="home" aria-label="처음으로">←</button>
+          <h2>연습</h2>
+          <span class="bar__note">세 판마다 어려워져요</span>
+        </header>
+        <div class="list" data-practice-list></div>
+      </section>
+
+      <section class="screen screen--list" data-screen="settings" hidden>
+        <header class="bar">
+          <button class="icon-btn" type="button" data-action="home" aria-label="처음으로">←</button>
+          <h2>설정</h2>
+        </header>
+        <div class="list">
+          <label class="toggle">
+            <span>효과음</span>
+            <input type="checkbox" data-setting="sound" />
+          </label>
+          <label class="toggle">
+            <span>진동 <small data-vibrate-note></small></span>
+            <input type="checkbox" data-setting="vibrate" />
+          </label>
+          <div class="help">
+            <h3>홈 화면에 추가하기</h3>
+            <p><b>안드로이드(크롬)</b>: 메뉴 ⋮ → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b></p>
+            <p><b>아이폰(사파리)</b>: 공유 버튼 → <b>홈 화면에 추가</b></p>
+            <p>한 번 열어 두면 인터넷 없이도 실행됩니다. 기록은 이 기기에만 저장됩니다.</p>
+            <h3>PC에서</h3>
+            <p>
+              마우스로 탭·드래그, <b>스페이스바</b>로 누르기·떼기, 방향키로 밀기. Esc는 그만하기.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen screen--play" data-screen="play" hidden>
+        <header class="hud">
+          <span class="hud__lives" data-lives role="img" aria-label="목숨"></span>
+          <span class="hud__score"><strong data-score>0</strong>점</span>
+          <span class="hud__level" data-level-box>속도 <strong data-level>1</strong></span>
+          <span class="hud__mode" data-mode-label></span>
+          <button class="icon-btn hud__quit" type="button" data-action="quit" aria-label="그만하기">
+            ✕
+          </button>
+        </header>
+        <div class="timer" aria-hidden="true"><div class="timer__bar" data-timer></div></div>
+        <div class="feed" data-feed></div>
+      </section>
+
+      <!-- 게임오버: 화면 아무 곳이나 탭하면 바로 다시 시작 -->
+      <section class="screen screen--over" data-screen="over" data-restart hidden>
+        <p class="over__title" data-over-title>게임 오버</p>
+        <p class="over__score"><strong data-final-score>0</strong>점</p>
+        <p class="over__message" data-over-message></p>
+        <ol class="over__history" data-history aria-label="이번 판 기록"></ol>
+        <p class="over__tap">탭해서 바로 다시</p>
+        <div class="row over__actions">
+          <button class="btn" type="button" data-action="home">처음으로</button>
+          <button class="btn" type="button" data-action="practice" data-over-practice hidden>
+            연습 목록
+          </button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

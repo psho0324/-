@@ -1,0 +1,275 @@
+// 화면 연결: 처음·연습·설정·게임·게임오버 화면과 버튼을 엔진에 이어 줍니다.
+
+import { MAX_LEVEL } from './engine/difficulty.js';
+import { createHaptics } from './engine/haptics.js';
+import { MODES } from './engine/modes.js';
+import { createRegistry, GAME_TYPES } from './engine/registry.js';
+import { overMessage } from './engine/result.js';
+import { createRunner } from './engine/runner.js';
+import { createSound } from './engine/sound.js';
+import { createStore } from './engine/storage.js';
+import { createFeed, showScreen } from './engine/transition.js';
+import games from './games/index.js';
+
+const params = new URLSearchParams(location.search);
+const TEST_MODE = params.has('test');
+const RESTART_GUARD_MS = 600; // 게임오버 직후 실수로 탭해 바로 시작되는 것 막기
+
+const app = document.querySelector('#app');
+const $ = (selector) => app.querySelector(selector);
+const $$ = (selector) => [...app.querySelectorAll(selector)];
+
+const registry = createRegistry(games);
+const store = createStore();
+const sound = createSound();
+const haptics = createHaptics();
+const feed = createFeed({ feed: $('[data-feed]') });
+
+function applySettings(settings) {
+  sound.enabled = settings.sound;
+  haptics.enabled = settings.vibrate;
+  for (const input of $$('[data-setting]'))
+    input.checked = Boolean(settings[input.dataset.setting]);
+}
+
+const hudEls = {
+  lives: $('[data-lives]'),
+  score: $('[data-score]'),
+  level: $('[data-level]'),
+  levelBox: $('[data-level-box]'),
+  timer: $('[data-timer]')
+};
+let shownLevel = 1;
+const hud = {
+  update({ lives, maxLives, score, level }) {
+    hudEls.lives.textContent = '♥'.repeat(lives) + '♡'.repeat(Math.max(0, maxLives - lives));
+    hudEls.lives.setAttribute('aria-label', `목숨 ${lives}개`);
+    hudEls.score.textContent = String(score);
+    hudEls.level.textContent = level >= MAX_LEVEL ? 'MAX' : String(level);
+    if (level !== shownLevel) {
+      hudEls.levelBox.classList.remove('is-up');
+      void hudEls.levelBox.offsetWidth;
+      hudEls.levelBox.classList.add('is-up');
+      shownLevel = level;
+    }
+  },
+  timer(ratio) {
+    const value = Math.max(0, Math.min(1, ratio));
+    hudEls.timer.style.transform = `scaleX(${value})`;
+    hudEls.timer.classList.toggle('is-low', value < 0.3);
+  }
+};
+
+const runner = createRunner({ registry, feed, sound, haptics, hud, doc: document });
+
+// ── 화면 ──
+function renderBest() {
+  for (const el of $$('[data-best]')) el.textContent = String(store.getBest());
+}
+
+function renderPracticeList() {
+  const list = $('[data-practice-list]');
+  list.replaceChildren();
+  for (const [type, label] of Object.entries(GAME_TYPES)) {
+    const group = registry.list().filter((game) => game.type === type);
+    if (group.length === 0) continue;
+    const heading = document.createElement('h3');
+    heading.className = 'list__heading';
+    heading.textContent = label;
+    list.append(heading);
+    for (const game of group) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pick';
+      button.dataset.practice = game.id;
+      button.dataset.type = game.type;
+      const best = store.getPracticeBest(game.id);
+      button.innerHTML = '<b></b><span></span><em></em>';
+      button.querySelector('b').textContent = game.word;
+      button.querySelector('span').textContent = game.hint;
+      button.querySelector('em').textContent = best > 0 ? `최고 ${best}` : '';
+      list.append(button);
+    }
+  }
+}
+
+function go(screen) {
+  if (screen === 'home') renderBest();
+  if (screen === 'practice') renderPracticeList();
+  showScreen(app, screen);
+}
+
+// ── 흐름 ──
+let lastMode = { kind: 'endless' };
+let overAt = 0;
+
+async function start(mode) {
+  lastMode = mode;
+  sound.unlock();
+  const practice = mode.kind === 'practice';
+  const config = practice ? MODES.practice : MODES.endless;
+  $('[data-mode-label]').textContent = practice ? `연습 ${registry.get(mode.gameId).word}` : '';
+  shownLevel = mode.startLevel ?? 1;
+  showScreen(app, 'play');
+  const result = await runner.run({
+    gameIds: practice ? [mode.gameId] : registry.ids(),
+    lives: config.lives,
+    levelEvery: config.levelEvery,
+    startLevel: mode.startLevel ?? 1,
+    seed: mode.seed
+  });
+  if (!result.aborted) showOver(mode, result);
+}
+
+function showOver(mode, result) {
+  const practice = mode.kind === 'practice';
+  const game = practice ? registry.get(mode.gameId) : null;
+  const previous = practice ? store.getPracticeBest(game.id) : store.getBest();
+  if (practice) store.savePracticeBest(game.id, result.score);
+  else store.saveBest(result.score);
+  $('[data-over-title]').textContent = practice ? `연습 끝 · ${game.word}` : '게임 오버';
+  $('[data-final-score]').textContent = String(result.score);
+  $('[data-over-message]').textContent = overMessage(result.score, previous);
+  $('[data-over-message]').classList.toggle('is-record', result.score > previous);
+  $('[data-over-practice]').hidden = !practice;
+  const history = $('[data-history]');
+  history.replaceChildren();
+  for (const item of result.history) {
+    const li = document.createElement('li');
+    li.className = item.result === 'win' ? 'is-win' : 'is-lose';
+    li.textContent = registry.get(item.id).word.replace(/!$/, '');
+    li.title = item.detail;
+    history.append(li);
+  }
+  renderBest();
+  showScreen(app, 'over');
+  overAt = performance.now();
+}
+
+function quit() {
+  runner.stop();
+  go(lastMode.kind === 'practice' ? 'practice' : 'home');
+}
+
+// ── 입력 ──
+app.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (button?.dataset.practice) {
+    start({ kind: 'practice', gameId: button.dataset.practice });
+    return;
+  }
+  const action = button?.dataset.action;
+  if (action === 'start') start({ kind: 'endless' });
+  else if (action === 'practice') go('practice');
+  else if (action === 'settings') go('settings');
+  else if (action === 'home') go('home');
+  else if (action === 'quit') quit();
+  else if (action === 'install') installPrompt?.prompt();
+});
+
+// 게임오버 화면: 버튼이 아닌 곳을 탭하면 바로 다시 시작
+$('[data-restart]').addEventListener('pointerdown', (event) => {
+  if (event.target.closest('button')) return;
+  if (performance.now() - overAt < RESTART_GUARD_MS) return;
+  event.preventDefault();
+  start(lastMode);
+});
+
+document.addEventListener('keydown', (event) => {
+  const over = !$('[data-screen="over"]').hidden;
+  if (event.key === 'Escape' && runner.running) quit();
+  else if (over && (event.key === ' ' || event.key === 'Enter')) {
+    event.preventDefault();
+    if (performance.now() - overAt >= RESTART_GUARD_MS) start(lastMode);
+  }
+});
+
+for (const input of $$('[data-setting]')) {
+  input.addEventListener('change', () => {
+    applySettings(store.saveSettings({ [input.dataset.setting]: input.checked }));
+    sound.unlock();
+    if (input.dataset.setting === 'vibrate' && input.checked) haptics.vibrate('tap');
+    if (input.dataset.setting === 'sound' && input.checked) sound.play('win');
+  });
+}
+
+// 첫 터치·키 입력에서 소리를 깨웁니다(브라우저 정책).
+const unlock = () => sound.unlock();
+document.addEventListener('pointerdown', unlock, { once: true, capture: true });
+document.addEventListener('keydown', unlock, { once: true, capture: true });
+
+// 모바일: 확대·길게 누르기 메뉴·텍스트 선택·당겨서 새로고침 막기(연습 목록·설정만 스크롤 허용)
+const stop = (event) => event.preventDefault();
+document.addEventListener('contextmenu', stop);
+document.addEventListener('gesturestart', stop);
+document.addEventListener('dblclick', stop);
+document.addEventListener('selectstart', stop);
+document.addEventListener(
+  'touchmove',
+  (event) => {
+    if (!event.target.closest?.('.list')) event.preventDefault();
+  },
+  { passive: false }
+);
+
+// 앱이 백그라운드로 가면 진행 중인 판을 그만둡니다(시간이 흘러 억울하게 지지 않도록).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && runner.running && !TEST_MODE) quit();
+});
+
+// 안드로이드 크롬: 설치 버튼
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  $('[data-action="install"]').hidden = false;
+});
+window.addEventListener('appinstalled', () => ($('[data-action="install"]').hidden = true));
+
+// 오프라인 실행(서비스 워커). 홈페이지에는 영향 없도록 이 폴더 범위에서만 동작합니다.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+// 테스트·디버그: ?test 주소에서만 상태를 보여 줍니다.
+if (TEST_MODE) {
+  window.__swipe5 = {
+    get phase() {
+      return runner.debug.phase;
+    },
+    get game() {
+      return runner.debug.game;
+    },
+    get level() {
+      return runner.debug.level;
+    },
+    get duration() {
+      return runner.debug.duration;
+    },
+    get verdict() {
+      return runner.debug.verdict;
+    },
+    get history() {
+      return runner.debug.history;
+    },
+    state: () => runner.debug.session?.state() ?? null,
+    stage() {
+      const r = runner.debug.session?.root.getBoundingClientRect();
+      return r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null;
+    }
+  };
+}
+
+// ── 시작 ──
+$('[data-boot-warning]').remove();
+$('[data-vibrate-note]').textContent = haptics.supported ? '' : '(이 기기는 지원하지 않아요)';
+applySettings(store.getSettings());
+const direct = params.get('game');
+if (direct && registry.has(direct)) {
+  // ?game=cut&level=3&seed=7 : 그 게임 연습을 바로 시작(개발·휴대폰 확인용)
+  const level = Math.min(MAX_LEVEL, Math.max(1, Number(params.get('level')) || 1));
+  const seed = params.has('seed') ? Number(params.get('seed')) : undefined;
+  start({ kind: 'practice', gameId: direct, startLevel: level, seed });
+} else {
+  go('home');
+}

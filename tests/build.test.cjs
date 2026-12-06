@@ -48,8 +48,39 @@ const root = path.join(__dirname, '..');
     );
     assert(!fs.existsSync(path.join(root, 'dist/tests')));
     assert(!fs.existsSync(path.join(root, 'dist/.git')));
+
+    // 웹게임(games/<이름>/): 공개 파일만 배포하고, 서비스 워커에 실제 파일 목록과 내용 버전을 채웁니다.
+    const game = path.join(root, 'dist/games/swipe5');
+    for (const file of ['index.html', 'manifest.webmanifest', 'sw.js', 'js/main.js', 'css/app.css'])
+      assert(fs.existsSync(path.join(game, file)), 'game file missing from dist: ' + file);
+    for (const file of ['package.json', 'README.md', 'templates', 'tools'])
+      assert(!fs.existsSync(path.join(game, file)), 'development file deployed: ' + file);
+    const listed = (dir, base = dir) =>
+      fs
+        .readdirSync(dir, { withFileTypes: true })
+        .flatMap((e) =>
+          e.isDirectory()
+            ? listed(path.join(dir, e.name), base)
+            : [path.relative(base, path.join(dir, e.name)).split(path.sep).join('/')]
+        );
+    const sw = fs.readFileSync(path.join(game, 'sw.js'), 'utf8');
+    const version = sw.match(/const VERSION = '([a-f0-9]{12})';/);
+    assert(version, 'service worker version was not filled in');
+    const files = JSON.parse(sw.match(/const FILES = (\[.*?\]);/s)[1]);
+    assert.deepEqual(
+      files.filter((f) => f !== './').sort(),
+      listed(game)
+        .filter((f) => f !== 'sw.js')
+        .sort(),
+      'service worker file list must match the deployed game files'
+    );
+    assert(files.includes('./'), 'start URL is cached for offline launch');
+    assert(
+      fs.readFileSync(path.join(root, 'dist/sitemap.xml'), 'utf8').includes('games/swipe5/'),
+      'game page is listed in the sitemap'
+    );
     console.log(
-      'PASS: published-only static detail build, escaped user content, safe links, metadata, sitemap, no test or Git files in deployment.'
+      'PASS: published-only static detail build, escaped user content, safe links, metadata, sitemap, no test or Git files in deployment, web game with filled service worker.'
     );
   } finally {
     await new Promise((r) => server.close(r));

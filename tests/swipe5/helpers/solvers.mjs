@@ -1,0 +1,122 @@
+// 실제 브라우저에서 미니게임을 "직접 플레이"하는 방법 모음
+// win: 이기는 조작, lose: 지는 조작(+ 기대하는 실패 문구). 게임 안 상태는 ?test 주소의 __swipe5.state()로 읽습니다.
+// t: { page, state(), stage(), run(ms), until(fn, arg), idle(), at(x, y)→화면 좌표, click(x, y), drag(points), press(), release() }
+// 주의: 연습·도전 모드는 판정 뒤 다음 판으로 넘어가므로, 기다릴 때는 run(긴 시간) 대신 idle()을 씁니다.
+
+const decided = (t) => t.page.evaluate(() => window.__swipe5.verdict !== null);
+
+const midOf = ([a, b]) => (a + b) / 2;
+
+export const solvers = {
+  cut: {
+    async win(t) {
+      const { center } = await t.state();
+      await t.drag([
+        { x: center.x - 70, y: center.y + 8 },
+        { x: center.x, y: center.y },
+        { x: center.x + 70, y: center.y - 8 }
+      ]);
+    },
+    async lose(t) {
+      await t.drag([
+        { x: 10, y: 6 },
+        { x: 200, y: 6 }
+      ]);
+    },
+    loseDetail: '안 잘렸어요'
+  },
+
+  pour: {
+    async win(t) {
+      await t.press();
+      const { band } = await t.state();
+      await t.until((mid) => window.__swipe5.state().projected >= mid, midOf(band));
+      await t.release();
+      await t.idle();
+    },
+    async lose(t) {
+      await t.press();
+      await t.run(64);
+      await t.release();
+      await t.idle();
+    },
+    loseDetail: '모자라요'
+  },
+
+  dodge: {
+    async win(t) {
+      const box = await t.stage();
+      let finger = { x: box.width / 2, y: box.height * 0.6 };
+      await t.page.mouse.move(...t.at(finger.x, finger.y));
+      await t.page.mouse.down();
+      for (let i = 0; i < 400; i += 1) {
+        const done = await t.page.evaluate(() => window.__swipe5.verdict !== null);
+        if (done) break;
+        const move = await t.page.evaluate(() => {
+          const { player, balls, width } = window.__swipe5.state();
+          const danger = (x) =>
+            balls.some(
+              (b) =>
+                b.y < player.y + 10 &&
+                player.y - b.y < 330 &&
+                Math.abs(b.x - x) < b.r + player.r + 14
+            );
+          if (!danger(player.x)) return 0;
+          const options = [];
+          for (let x = player.r + 2; x <= width - player.r - 2; x += 6)
+            if (!danger(x)) options.push(x);
+          if (options.length === 0) return 0;
+          const room = (x) =>
+            Math.min(...balls.map((b) => Math.abs(b.x - x))) - 0.3 * Math.abs(x - player.x);
+          const target = options.reduce((a, b) => (room(b) > room(a) ? b : a));
+          return (target - player.x) / 1.15;
+        });
+        if (move !== 0) {
+          finger = { x: finger.x + move, y: finger.y };
+          await t.page.mouse.move(...t.at(finger.x, finger.y));
+        }
+        await t.run(16);
+      }
+      await t.page.mouse.up();
+    },
+    async lose(t) {
+      await t.idle();
+    },
+    loseDetail: '맞았어요'
+  },
+
+  pump: {
+    async win(t) {
+      const { needed } = await t.state();
+      for (let i = 0; i < needed + 6 && !(await decided(t)); i += 1) {
+        await t.click(100, 100);
+        await t.run(50);
+      }
+    },
+    async lose(t) {
+      await t.click(100, 100);
+      await t.idle();
+    },
+    loseDetail: /^1 \/ \d+$/
+  },
+
+  stop: {
+    async win(t) {
+      const { zone } = await t.state();
+      await t.until(
+        ([a, b]) => {
+          const { angle } = window.__swipe5.state();
+          return angle > a + 1 && angle < b - 1;
+        },
+        zone,
+        { step: 8 }
+      );
+      await t.page.keyboard.press('Space');
+    },
+    async lose(t) {
+      await t.run(32);
+      await t.click(50, 50);
+    },
+    loseDetail: '빨랐어요'
+  }
+};

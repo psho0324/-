@@ -1,0 +1,780 @@
+/* 넘기는 5초 게임 — 공통 화면
+   미니게임 그림은 각 게임 파일의 styles에 있고(.game--<id> 안에서만), 여기는 틀과 전환만 그립니다.
+   색은 아래 변수만 바꾸면 밝은/어두운 모드가 함께 바뀝니다. 미니게임은 ctx.color('--good')처럼 읽습니다. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f6f1e7;
+  --surface: #fffaf1;
+  --surface-2: #ece4d4;
+  --ink: #1d1a16;
+  --muted: #6f675c;
+  --line: #d8cdb8;
+  --accent: #ff5a1f;
+  --accent-ink: #ffffff;
+  --good: #16a34a;
+  --bad: #e11d48;
+  --warn: #f59e0b;
+  --blue: #2563eb;
+  --yellow: #facc15;
+  --purple: #8b5cf6;
+  --water: #38bdf8;
+  --shadow: 0 10px 30px rgb(40 30 10 / 14%);
+  --scrim: rgb(246 241 231 / 72%);
+  --radius: 18px;
+  --font:
+    system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --slide: 280ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1118;
+    --surface: #181b25;
+    --surface-2: #232736;
+    --ink: #f3f1ec;
+    --muted: #9aa0b4;
+    --line: #2f3447;
+    --accent: #ff7a45;
+    --good: #22c55e;
+    --bad: #fb7185;
+    --warn: #fbbf24;
+    --blue: #60a5fa;
+    --yellow: #fde047;
+    --purple: #a78bfa;
+    --water: #38bdf8;
+    --shadow: 0 10px 30px rgb(0 0 0 / 45%);
+    --scrim: rgb(15 17 24 / 70%);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* 길게 누르기 메뉴·글자 선택·탭 반짝임 막기 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* PC에서는 휴대폰 화면처럼 가운데 세로로 */
+.app {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0 auto;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+@media (min-width: 600px) {
+  .app {
+    box-shadow: var(--shadow);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+}
+
+.boot-warning {
+  padding: 24px;
+  color: var(--muted);
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+
+.screen--home,
+.screen--play,
+.screen--over {
+  touch-action: none;
+}
+
+/* ── 버튼 ── */
+.btn {
+  min-height: 56px;
+  padding: 0 20px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 18px;
+  font-weight: 700;
+  box-shadow: 0 2px 0 var(--line);
+  transition: transform 80ms ease;
+}
+
+.btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.btn--primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 60%, #000);
+}
+
+.btn--huge {
+  min-height: 84px;
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.btn--ghost {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.icon-btn {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.icon-btn:active {
+  background: var(--surface-2);
+}
+
+.row {
+  display: flex;
+  gap: 12px;
+}
+
+.row > .btn {
+  flex: 1;
+}
+
+/* ── 처음 화면 ── */
+.screen--home {
+  justify-content: space-between;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.home__top {
+  margin-top: 12vh;
+  text-align: center;
+}
+
+.kicker {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.logo {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.logo__big {
+  display: inline-block;
+  color: var(--accent);
+  font-size: 96px;
+  animation: app-wobble 1.6s ease-in-out infinite;
+}
+
+.home__best {
+  margin: 20px 0 0;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.home__best strong {
+  color: var(--ink);
+  font-size: 26px;
+}
+
+.home__bottom {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+/* ── 연습·설정 목록(여기만 스크롤) ── */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.bar__note {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 16px 32px;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.list__heading {
+  margin: 18px 4px 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pick {
+  display: grid;
+  grid-template-columns: 6.2em 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 60px;
+  margin-bottom: 8px;
+  padding: 8px 16px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.pick:active {
+  background: var(--surface-2);
+}
+
+.pick b {
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.pick span {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pick em {
+  color: var(--accent);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.toggle small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.toggle input {
+  width: 28px;
+  height: 28px;
+  accent-color: var(--accent);
+}
+
+.help {
+  margin-top: 20px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.help h3 {
+  margin: 20px 0 4px;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.help p {
+  margin: 4px 0;
+}
+
+/* ── 게임 화면 ── */
+.hud {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 4px 0 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hud__lives {
+  color: var(--bad);
+  font-size: 22px;
+  letter-spacing: 2px;
+}
+
+.hud__score {
+  font-size: 16px;
+}
+
+.hud__score strong {
+  font-size: 24px;
+}
+
+.hud__level {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 14px;
+}
+
+.hud__level.is-up {
+  animation: app-pop 600ms ease;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.hud__mode {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.hud__quit {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.timer {
+  position: relative;
+  z-index: 3;
+  height: 6px;
+  margin: 0 16px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.timer__bar {
+  height: 100%;
+  background: var(--good);
+  transform-origin: left center;
+}
+
+.timer__bar.is-low {
+  background: var(--bad);
+}
+
+/* 쇼츠 피드: 카드가 아래에서 올라오고 이전 카드는 위로 밀려납니다. */
+.feed {
+  position: relative;
+  flex: 1;
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  transition: transform var(--slide) cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+
+.card.is-below {
+  transform: translateY(100%);
+}
+
+.card.is-current {
+  transform: translateY(0);
+}
+
+.card.is-above {
+  transform: translateY(-100%);
+}
+
+.card__stage {
+  position: absolute;
+  inset: 0;
+}
+
+.game {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.game .scene {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 지시 단어 + 한 줄 힌트: 1초 안에 보여 주고 걷힙니다. */
+.card__cue {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px 12%;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  text-align: center;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.card.is-go .card__cue {
+  opacity: 0;
+  transform: scale(1.25);
+}
+
+.cue__badge {
+  margin: 0 0 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 16px;
+  font-weight: 900;
+  animation: app-pop 500ms ease;
+}
+
+.cue__word {
+  margin: 0;
+  font-size: clamp(64px, 20vw, 104px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  animation: app-zoom 260ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.cue__hint {
+  margin: 14px 0 0;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+/* 성공/실패 */
+.card__result {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 12%;
+  pointer-events: none;
+  text-align: center;
+}
+
+.result__title {
+  margin: 0;
+  font-size: 64px;
+  font-weight: 900;
+  text-shadow:
+    0 3px 0 var(--bg),
+    0 -3px 0 var(--bg),
+    3px 0 0 var(--bg),
+    -3px 0 0 var(--bg);
+  animation: app-zoom 220ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.result__detail {
+  margin: 8px 0 0;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: var(--scrim);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.result__detail:empty {
+  display: none;
+}
+
+.card.is-win .result__title {
+  color: var(--good);
+}
+
+.card.is-lose .result__title {
+  color: var(--bad);
+}
+
+/* 화면 흔들림: 성공은 통통, 실패는 좌우로 */
+.card.is-win {
+  animation: app-bump 260ms ease;
+}
+
+.card.is-lose {
+  animation: app-shake 380ms ease;
+}
+
+.card.is-lose::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--bad);
+  opacity: 0;
+  animation: app-flash 380ms ease;
+  pointer-events: none;
+}
+
+/* ── 게임오버 ── */
+.screen--over {
+  align-items: center;
+  justify-content: center;
+  padding-left: 24px;
+  padding-right: 24px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.over__title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.over__score {
+  margin: 4px 0 0;
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.over__score strong {
+  font-size: 96px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.over__message {
+  margin: 8px 0 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.over__message.is-record {
+  color: var(--accent);
+  animation: app-pop 600ms ease;
+}
+
+.over__history {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-height: 25vh;
+  margin: 20px 0 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.over__history li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.over__history .is-win {
+  background: color-mix(in srgb, var(--good) 20%, transparent);
+  color: var(--good);
+}
+
+.over__history .is-lose {
+  background: color-mix(in srgb, var(--bad) 20%, transparent);
+  color: var(--bad);
+}
+
+.over__tap {
+  margin: 28px 0 0;
+  padding: 16px 28px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 22px;
+  font-weight: 900;
+  animation: app-breathe 1.2s ease-in-out infinite;
+}
+
+.over__actions {
+  width: 100%;
+  margin-top: 20px;
+}
+
+/* ── 움직임(이름은 app-로 시작: 미니게임 이름과 겹치지 않게) ── */
+@keyframes app-zoom {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes app-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes app-bump {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  35% {
+    translate: 0 -10px;
+  }
+  70% {
+    translate: 0 4px;
+  }
+}
+
+@keyframes app-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  15% {
+    translate: -14px 0;
+  }
+  35% {
+    translate: 12px 0;
+  }
+  55% {
+    translate: -8px 0;
+  }
+  75% {
+    translate: 5px 0;
+  }
+}
+
+@keyframes app-flash {
+  0% {
+    opacity: 0.28;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes app-wobble {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes app-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+/* 기기에서 '동작 줄이기'를 켜면 카드가 미끄러지지 않고 바로 바뀝니다. */
+@media (prefers-reduced-motion: reduce) {
+  .logo__big,
+  .over__tap {
+    animation: none;
+  }
+
+  .card,
+  .card__cue {
+    transition-duration: 1ms;
+  }
+
+  .card.is-win,
+  .card.is-lose {
+    animation-duration: 1ms;
+  }
+}

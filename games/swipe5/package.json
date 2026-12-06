@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "넘기는 5초 게임 — Node 테스트가 js/ 파일을 ES 모듈로 읽도록 알려 주는 표시입니다(배포 제외)."
+}

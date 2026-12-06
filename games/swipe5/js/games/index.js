@@ -1,0 +1,13 @@
+// 미니게임 목록: 새 게임 파일을 만들면 여기에 import 한 줄과 목록 한 칸을 추가합니다.
+// 순서는 연습 목록에 보이는 순서입니다(도전 모드는 무작위).
+
+// 탭
+import stop from './stop.js';
+// 누르고 떼기·연타
+import pour from './pour.js';
+import pump from './pump.js';
+// 드래그
+import cut from './cut.js';
+import dodge from './dodge.js';
+
+export default [stop, pour, pump, cut, dodge];
