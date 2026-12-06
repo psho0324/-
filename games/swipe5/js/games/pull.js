@@ -1,4 +1,5 @@
 // 뽑아! — 누르고 있으면 힘 게이지가 오르락내리락(당근이 떨림). 초록일 때 떼면 쑥!
+// 초록 구간 크기는 단계로 정해지고, 위치는 판마다 무작위입니다.
 // 약하면 "꿈쩍도 안 해요", 세면 "부러졌어요". PC는 스페이스바를 누르고 있다가 떼기.
 
 export default {
@@ -28,8 +29,8 @@ export default {
   start(ctx) {
     const { width: w, height: h } = ctx;
     const period = ctx.tune(1200, 750); // 게이지가 한 번 올라갔다 내려오는 시간(ms)
-    const size = ctx.tune(0.24, 0.1);
-    const mid = ctx.random(0.55 + size / 2, 0.92 - size / 2);
+    const size = ctx.tune(0.24, 0.1); // 초록 크기: 단계로만 정해짐
+    const mid = ctx.random(0.12 + size / 2, 0.95 - size / 2); // 위치: 판마다 게이지 어디든
     const zone = [mid - size / 2, mid + size / 2];
     let pressAt = null;
     let power = 0;

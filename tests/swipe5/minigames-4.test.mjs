@@ -75,6 +75,26 @@ describe('뽑아!', () => {
     assert.equal(pullAt(strong, ({ power, zone }) => power > zone[1] + 0.03).detail, '부러졌어요');
   });
 
+  test('초록 구간: 크기는 단계마다 그대로, 위치는 판마다 게이지 아래~위 어디든', () => {
+    const sizeAt = {};
+    for (const level of [1, 6]) {
+      const zones = Array.from(
+        { length: 40 },
+        (_, i) => setupGame(pull, { level, seed: i + 1 }).state().zone
+      );
+      const sizes = zones.map(([a, b]) => b - a);
+      for (const size of sizes)
+        assert.ok(Math.abs(size - sizes[0]) < 1e-9, '같은 단계면 크기 같음');
+      sizeAt[level] = sizes[0];
+      const mids = zones.map(([a, b]) => (a + b) / 2);
+      assert.ok(Math.min(...mids) < 0.4, `L${level} 아래쪽에도 나옴: ${Math.min(...mids)}`);
+      assert.ok(Math.max(...mids) > 0.7, `L${level} 위쪽에도 나옴: ${Math.max(...mids)}`);
+      assert.ok(new Set(mids.map((m) => m.toFixed(2))).size > 20, '매번 다른 위치');
+      for (const [a, b] of zones) assert.ok(a >= 0.1 && b <= 0.97, '게이지 안');
+    }
+    assert.ok(sizeAt[1] > sizeAt[6], '단계가 오르면 초록이 좁아짐');
+  });
+
   test('누르고 있지 않으면 게이지가 움직이지 않고, 계속 누르고만 있으면 시간 초과', () => {
     const h = setupGame(pull, { level: 1, seed: 1 });
     h.go();
