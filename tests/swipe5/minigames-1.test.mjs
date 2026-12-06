@@ -317,4 +317,21 @@ describe('멈춰!', () => {
     };
     assert.ok(size(6) < size(1));
   });
+
+  test('최고 단계에서도 바늘이 초록을 지나는 시간이 0.06초 이상(사람이 맞출 수 있게)', () => {
+    // 지나는 시간 = 초록 크기(°) ÷ 바늘 속도(°/초). 사람 타이밍 오차가 ±0.035초쯤이라 0.03초는 운에 가까움
+    const windowMs = (level) => {
+      const h = setupGame(stop, { level, seed: 1 });
+      h.go();
+      h.advance(160);
+      const a = h.state().angle;
+      h.advance(160);
+      const speed = (h.state().angle - a) / 0.16; // 출발 직후라 아직 끝에서 튕기지 않음
+      const [z0, z1] = h.state().zone;
+      return ((z1 - z0) / speed) * 1000;
+    };
+    assert.ok(windowMs(6) >= 60, `6단계 ${windowMs(6).toFixed(0)}ms`);
+    assert.ok(windowMs(1) >= 120, `1단계 ${windowMs(1).toFixed(0)}ms`);
+    assert.ok(windowMs(6) < windowMs(1), '단계가 오르면 어려워짐');
+  });
 });

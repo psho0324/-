@@ -20,8 +20,10 @@ export default {
 
   start(ctx) {
     const { width: w, height: h } = ctx;
-    const zoneSize = ctx.tune(28, 10); // 도(°)
-    const speed = ctx.tune(200, 330); // 1초에 움직이는 각도
+    // 바늘이 초록을 지나는 시간 = zoneSize ÷ speed: 1단계 0.14초 → 최고 단계 약 0.067초
+    // (사람의 누르는 타이밍 오차가 ±0.035초쯤이라 이보다 좁으면 실력보다 운이 됩니다)
+    const zoneSize = ctx.tune(28, 18); // 도(°)
+    const speed = ctx.tune(200, 270); // 1초에 움직이는 각도
     // 바늘은 왼쪽(0°)에서 출발. 초록 구역은 출발점에서 떨어진 곳에 둡니다.
     const mid = ctx.random(70, 165 - zoneSize / 2);
     const zone = [mid - zoneSize / 2, mid + zoneSize / 2];
