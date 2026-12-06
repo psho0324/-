@@ -123,22 +123,23 @@ describe('그려!', () => {
     }
   });
 
-  test('찌그러진 모양·덜 그린 원·너무 작은 원은 실패, 점 하나는 다시 그리기', () => {
-    const squashed = setupGame(circle, { level: 1 });
-    squashed.go();
-    squashed.drag(ring(180, 300, 120, 1, 48, 0.5));
-    assert.equal(squashed.judge.verdict.result, 'lose');
-    assert.match(squashed.judge.verdict.detail, /^정확도 \d+%$/);
+  /** 한 번 그려 보고, 시간이 다 될 때까지 기다린 판정 */
+  const drawThenWait = (points) => {
+    const h = setupGame(circle, { level: 1 });
+    h.go();
+    h.drag(points);
+    assert.equal(h.judge.done, false, '시간 안이면 다시 그릴 수 있음');
+    assert.equal(h.state().tries, 1);
+    h.advance(h.duration);
+    return h.judge.verdict;
+  };
 
-    const half = setupGame(circle, { level: 1 });
-    half.go();
-    half.drag(ring(180, 300, 110, 0.5));
-    assert.equal(half.judge.verdict.detail, '한 바퀴 다 그려요');
-
-    const tiny = setupGame(circle, { level: 1 });
-    tiny.go();
-    tiny.drag(ring(180, 300, 20));
-    assert.equal(tiny.judge.verdict.detail, '더 크게 그려요');
+  test('찌그러진 모양·덜 그린 원·너무 작은 원은 다시 그리고, 시간이 다 되면 마지막 결과로 실패', () => {
+    const squashed = drawThenWait(ring(180, 300, 120, 1, 48, 0.5));
+    assert.equal(squashed.result, 'lose');
+    assert.match(squashed.detail, /^정확도 \d+%$/);
+    assert.equal(drawThenWait(ring(180, 300, 110, 0.5)).detail, '한 바퀴 다 그려요');
+    assert.equal(drawThenWait(ring(180, 300, 20)).detail, '더 크게 그려요');
 
     const dot = setupGame(circle, { level: 1 });
     dot.go();
@@ -146,7 +147,23 @@ describe('그려!', () => {
       { x: 100, y: 100 },
       { x: 102, y: 101 }
     ]);
-    assert.equal(dot.judge.done, false);
+    assert.equal(dot.state().tries, 0, '점 하나는 시도로 치지 않음');
+    dot.advance(dot.duration);
+    assert.equal(dot.judge.verdict.detail, '시간 초과');
+  });
+
+  test('실패하면 결과를 잠깐 보여 준 뒤 지우고, 다시 동그랗게 그리면 성공', () => {
+    const h = setupGame(circle, { level: 1 });
+    h.go();
+    h.drag(ring(180, 300, 110, 0.5));
+    assert.match(h.root.allText(), /한 바퀴 다 그려요/);
+    h.drag(ring(180, 300, 110));
+    assert.equal(h.state().tries, 1, '보여 주는 동안 그린 것은 무시');
+    h.advance(600);
+    assert.equal(h.state().retrying, false);
+    h.drag(ring(180, 300, 110));
+    assert.equal(h.judge.verdict?.result, 'win');
+    assert.match(h.judge.verdict.detail, /^정확도 \d+%$/);
   });
 
   test('단계가 오르면 기준 정확도가 높아진다', () => {
