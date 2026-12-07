@@ -203,6 +203,101 @@ describe('피해!', () => {
     assert.ok(h.state().player.x > startX + 50, `움직임: ${startX} → ${h.state().player.x}`);
   });
 
+  // 손가락을 한쪽으로 일정하게 끌기만 하는 "보지 않고 이기기"
+  function drift(level, seed, speed) {
+    const h = setupGame(dodge, { level, seed });
+    h.go();
+    h.down(180, 400);
+    for (let t = 16; t <= h.duration + 50 && !h.judge.done; t += 16) {
+      h.advance(16);
+      h.move(180 + (speed * t) / 1000, 400);
+    }
+    return h.judge.verdict.result;
+  }
+
+  // 사람처럼 피하기: 0.1초마다 보이는 공의 길을 보고, 그 자리까지 가는 동안(0.9초 앞까지) 맞지 않는
+  // 가장 가까운 곳을 고름. 캐릭터는 초당 650px까지만 움직이고, 판정보다 6px 넉넉히 피함
+  const CAP = 650;
+  function safeTo(player, balls, x) {
+    let px = player.x;
+    const moving = balls.map((b) => ({ ...b }));
+    for (let t = 0; t < 0.9; t += 0.016) {
+      px += Math.max(-CAP * 0.016, Math.min(CAP * 0.016, x - px));
+      for (const b of moving) {
+        b.y += b.vy * 0.016;
+        if (Math.hypot(b.x - px, b.y - player.y) < b.r + player.r + 3) return false;
+      }
+    }
+    return true;
+  }
+
+  function humanDodge(level, seed) {
+    const h = setupGame(dodge, { level, seed });
+    h.go();
+    let finger = 180;
+    let target = null;
+    h.down(finger, 400);
+    for (let t = 0; t < h.duration + 100 && !h.judge.done; t += 16) {
+      const { player, balls, width } = h.state();
+      if (t % 96 === 0 && !safeTo(player, balls, player.x)) {
+        const options = [];
+        for (let x = player.r; x <= width - player.r; x += 6)
+          if (safeTo(player, balls, x)) options.push(x);
+        const near = (a, b) => (Math.abs(b - player.x) < Math.abs(a - player.x) ? b : a);
+        target = options.length > 0 ? options.reduce(near) : null;
+      }
+      if (target !== null) {
+        finger += Math.max(-CAP * 0.016, Math.min(CAP * 0.016, target - player.x)) / 1.15;
+        h.move(finger, 400);
+      }
+      h.advance(16);
+    }
+    return h.judge.verdict.result;
+  }
+
+  test('조준 공과 예측 공이 번갈아 나오고, 예측 공은 내가 가는 쪽 앞에 떨어진다', () => {
+    const h = setupGame(dodge, { level: 1, seed: 1 });
+    h.go();
+    h.down(180, 400);
+    let finger = 180;
+    const seen = [];
+    for (let t = 0; seen.length < 2 && t < 2000; t += 16) {
+      finger -= 50 * 0.016; // 왼쪽으로 천천히
+      h.move(finger, 400);
+      const before = h.state().player.x;
+      h.advance(16);
+      for (const b of h.state().balls.slice(seen.length)) seen.push({ ...b, playerX: before });
+    }
+    const [aimed, lead] = seen;
+    assert.equal(aimed.lead, false);
+    assert.ok(Math.abs(aimed.x - aimed.playerX) <= 18, '조준 공: 지금 내 위치');
+    assert.equal(lead.lead, true);
+    assert.ok(lead.x < lead.playerX - 25, `예측 공: 앞쪽(${lead.x} < ${lead.playerX})`);
+  });
+
+  test('공을 보지 않고 한쪽으로 꾸준히 미끄러지기만 해서는 버틸 수 없다', () => {
+    // 예전에는 공이 "지금 내 위치"만 겨냥해서, 천천히 한쪽으로 가면 모든 공이 지나온 자리에 떨어졌음
+    for (let level = 1; level <= 6; level += 1) {
+      let wins = 0;
+      let runs = 0;
+      for (let seed = 1; seed <= 20; seed += 1) {
+        for (const speed of [-90, -60, -35, 35, 60, 90]) {
+          runs += 1;
+          if (drift(level, seed, speed) === 'win') wins += 1;
+        }
+      }
+      assert.ok(wins / runs <= 0.1, `L${level}: 미끄러지기로 ${wins}/${runs}판 성공`);
+    }
+  });
+
+  test('사람 속도로 공을 보고 피하면 단계마다 거의 다 버틴다(피할 길이 늘 있음)', () => {
+    for (let level = 1; level <= 6; level += 1) {
+      let wins = 0;
+      for (let seed = 1; seed <= 40; seed += 1) if (humanDodge(level, seed) === 'win') wins += 1;
+      assert.ok(wins >= 36, `L${level}: 사람처럼 피해서 ${wins}/40판 성공`);
+    }
+  });
+
   test('공을 피해 다니면 끝까지 버텨 성공', () => {
     for (const level of [1, 6]) {
       for (const seed of [1, 2, 3]) {

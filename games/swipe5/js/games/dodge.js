@@ -1,5 +1,8 @@
 // 피해! — 떨어지는 공을 드래그로 피해 끝까지 버티기(시간이 다 되면 성공)
-// 공은 떨어지기 시작할 때 내 위치를 겨냥하므로, 가만히 있으면 맞습니다.
+// 공은 두 가지가 번갈아 떨어집니다.
+// - 조준 공: 떨어지기 시작할 때 내 위치를 겨냥 → 가만히 있으면 맞음
+// - 예측 공: 지금 움직이는 빠르기 그대로 가면 공이 닿을 때 내가 있을 곳을 겨냥 → 한쪽으로 계속 가면 맞음
+// 그래서 공을 보고 멈추거나 방향을 바꿔야 합니다.
 // 손가락이 공을 가리지 않게, 손가락이 움직인 만큼만 캐릭터가 따라 움직입니다(어디를 잡아도 됨).
 
 import { clamp } from '../lib/geometry.js';
@@ -25,12 +28,19 @@ export default {
     const balls = [];
     const speed = ctx.tune(430, 600); // px/초
     const every = ctx.tune(420, 280); // 몇 ms마다 하나씩
+    let velocity = 0; // 캐릭터의 좌우 빠르기(px/초, 최근 0.15초 평균)
+    let lastX = player.x;
+    let count = 0;
 
     function spawn() {
       const r = ctx.random(13, 22);
-      // 지금 내 위치를 겨냥(약간 흔들림)
-      const x = clamp(player.x + ctx.random(-18, 18), r, w - r);
-      balls.push({ x, y: -r, r, vy: speed * ctx.random(0.9, 1.1) });
+      const vy = speed * ctx.random(0.9, 1.1);
+      const lead = count % 2 === 1; // 두 번째 공마다 예측 공
+      count += 1;
+      const fall = (player.y + r) / vy; // 캐릭터 높이까지 떨어지는 시간(초)
+      const aim = lead ? player.x + velocity * fall : player.x;
+      const x = clamp(aim + ctx.random(-18, 18), r, w - r); // 약간 흔들림
+      balls.push({ x, y: -r, r, vy, lead });
     }
 
     function draw() {
@@ -67,6 +77,10 @@ export default {
     ctx.after(0, spawn); // 시작하자마자 첫 공
     ctx.every(every, spawn);
     ctx.frame((dt) => {
+      if (dt > 0) {
+        velocity += ((player.x - lastX) / dt - velocity) * Math.min(1, dt / 0.15);
+        lastX = player.x;
+      }
       for (const b of balls) b.y += b.vy * dt;
       for (let i = balls.length - 1; i >= 0; i -= 1)
         if (balls[i].y - balls[i].r > h) balls.splice(i, 1);
@@ -84,6 +98,7 @@ export default {
     ctx.expose(() => ({
       player: { ...player },
       balls: balls.map((b) => ({ ...b })),
+      velocity,
       width: w
     }));
   }
