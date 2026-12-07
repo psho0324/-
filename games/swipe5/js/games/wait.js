@@ -22,7 +22,7 @@ export default {
   `,
 
   start(ctx) {
-    const limit = ctx.tune(700, 380); // 초록이 된 뒤 이 시간 안에 탭
+    const limit = ctx.tune(700, 450); // 초록이 된 뒤 이 시간 안에 탭(최고 단계도 보통 사람 반응+터치 지연)
     const latest = Math.min(1800, ctx.duration - limit - 150);
     const greenAt = Math.round(ctx.random(500, latest));
     const light = ctx.el('div', { className: 'wait-light', text: '기다려…' });

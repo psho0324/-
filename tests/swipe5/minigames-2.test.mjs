@@ -29,6 +29,25 @@ describe('기다려!', () => {
     }
   });
 
+  test('최고 단계도 보통 사람 반응(약 0.43초)이면 성공하고, 0.5초면 늦었어요', () => {
+    // 사람 반응 중앙값 약 0.27초 + 휴대폰 터치·화면 지연 약 0.1초 → 0.38초 한계는 너무 빡빡했음
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const fast = setupGame(wait, { level: 6, seed });
+      fast.go();
+      fast.until(() => fast.state().green);
+      fast.advance(430);
+      fast.tap();
+      assert.equal(fast.judge.verdict?.result, 'win', `0.43초 seed${seed}`);
+
+      const slow = setupGame(wait, { level: 6, seed });
+      slow.go();
+      slow.until(() => slow.state().green);
+      slow.advance(500);
+      slow.tap();
+      assert.equal(slow.judge.verdict?.detail, '늦었어요', `0.5초 seed${seed}`);
+    }
+  });
+
   test('초록 전에 탭하면 너무 빨라요', () => {
     const h = setupGame(wait, { level: 1, seed: 1 });
     h.go();
