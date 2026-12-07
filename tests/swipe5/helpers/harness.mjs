@@ -9,9 +9,9 @@ import { normalizeGame } from '../../../games/swipe5/js/engine/registry.js';
 import { countAllListeners, createFakeDocument, pointer } from './fake-dom.mjs';
 import { createFakeScheduler } from './fake-scheduler.mjs';
 
-export function setupGame(rawGame, { level = 1, seed = 1, size } = {}) {
+export function setupGame(rawGame, { level = 1, seed = 1, size, cssVars } = {}) {
   const game = normalizeGame(rawGame);
-  const doc = createFakeDocument();
+  const doc = createFakeDocument({ cssVars }); // cssVars: ctx.color('--x')가 읽을 화면 색 변수
   if (size) doc.stageRect = size;
   const container = doc.createElement('div');
   doc.body.append(container);

@@ -7,7 +7,9 @@ import dial from '../../games/swipe5/js/games/dial.js';
 import shadow from '../../games/swipe5/js/games/shadow.js';
 import shoot from '../../games/swipe5/js/games/shoot.js';
 import swipe from '../../games/swipe5/js/games/swipe.js';
+import { colorDistance, VISIONS } from './helpers/color-vision.mjs';
 import { setupGame } from './helpers/harness.mjs';
+import { blend, resolveColor, THEMES } from './helpers/theme.mjs';
 
 describe('도망쳐!', () => {
   test('계속 크게 움직이면 잔상에 잡히지 않고 버텨 성공', () => {
@@ -46,6 +48,39 @@ describe('도망쳐!', () => {
     assert.equal(h.state().shadow, null, '처음에는 잔상이 없음');
     h.advance(h.duration);
     assert.deepEqual(h.judge.verdict, { result: 'lose', detail: '잡혔어요', reason: 'lose' });
+  });
+
+  test('색약인 사람 눈으로도 나와 잔상이 구분되고, 잔상이 바탕에서 보인다(밝은·어두운 화면)', () => {
+    for (const [scheme, theme] of Object.entries(THEMES)) {
+      const h = setupGame(shadow, { level: 1, seed: 1, cssVars: theme });
+      h.go();
+      h.down(100, 300);
+      h.move(220, 300); // 오른쪽으로 크게 옮겨 잔상과 떨어지게
+      h.until(() => h.state().shadow);
+      const { player, shadow: ghost } = h.state();
+      assert.ok(Math.hypot(player.x - ghost.x, player.y - ghost.y) > 40, '나와 잔상이 떨어져 있음');
+      assert.equal(h.judge.done, false);
+
+      // 마지막 장면에서 그 위치에 칠한 원의 색을, 투명도만큼 바탕과 섞은 실제 화면 색으로
+      const brush = h.root.querySelector('canvas').getContext();
+      const bg = theme['--bg'];
+      const shown = (p) => {
+        const disc = brush.painted.find(
+          (x) =>
+            x.op === 'fill' && x.arcs.some((a) => a.r >= 15 && Math.hypot(a.x - p.x, a.y - p.y) < 1)
+        );
+        assert.ok(disc, `${scheme}: (${p.x}, ${p.y})에 칠한 원`);
+        return blend(resolveColor(disc.style, theme), disc.alpha, bg);
+      };
+      const me = shown(player);
+      const shade = shown(ghost);
+      for (const vision of VISIONS) {
+        const apart = colorDistance(me, shade, vision);
+        assert.ok(apart >= 0.12, `${scheme} ${vision}: 나-잔상 거리 ${apart.toFixed(3)}`);
+        const seen = colorDistance(shade, bg, vision);
+        assert.ok(seen >= 0.12, `${scheme} ${vision}: 잔상-바탕 거리 ${seen.toFixed(3)}`);
+      }
+    }
   });
 
   test('잔상은 정해진 시간 전의 내 위치, 단계가 오르면 더 바짝 따라온다', () => {

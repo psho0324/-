@@ -44,24 +44,38 @@ function createStyle() {
   return style;
 }
 
-/** 캔버스 붓: 어떤 그리기 함수를 불러도 아무 일도 하지 않고 부른 횟수만 셉니다. */
+/**
+ * 캔버스 붓: 그리기 함수는 실제로 그리지 않고 부른 횟수만 셉니다.
+ * 칠하기(fill·stroke)는 그때의 색·투명도와 그 길에 있던 원(arc)을 painted에 남깁니다.
+ * clearRect를 부르면 painted를 비우므로, painted는 마지막 장면에 칠한 것들입니다.
+ */
 function createFakeCanvasContext() {
   const calls = { count: 0 };
-  return new Proxy(
-    { calls },
-    {
-      get(target, key) {
-        if (key in target) return target[key];
-        return () => {
-          calls.count += 1;
-        };
-      },
-      set(target, key, value) {
-        target[key] = value;
-        return true;
-      }
+  const painted = [];
+  const target = { calls, painted };
+  let arcs = [];
+  const paint = (op, style) =>
+    painted.push({ op, style, alpha: target.globalAlpha ?? 1, arcs: [...arcs] });
+  const record = {
+    beginPath: () => (arcs = []),
+    arc: (x, y, r) => arcs.push({ x, y, r }),
+    clearRect: () => (painted.length = 0),
+    fill: () => paint('fill', target.fillStyle),
+    stroke: () => paint('stroke', target.strokeStyle)
+  };
+  return new Proxy(target, {
+    get(t, key) {
+      if (key in t) return t[key];
+      return (...args) => {
+        calls.count += 1;
+        if (Object.hasOwn(record, key)) record[key](...args);
+      };
+    },
+    set(t, key, value) {
+      t[key] = value;
+      return true;
     }
-  );
+  });
 }
 
 export class FakeElement {
