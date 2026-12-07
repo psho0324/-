@@ -7,6 +7,7 @@ import block from '../../games/swipe5/js/games/block.js';
 import color, { COLORS } from '../../games/swipe5/js/games/color.js';
 import memory from '../../games/swipe5/js/games/memory.js';
 import pop from '../../games/swipe5/js/games/pop.js';
+import { colorDistance, contrastRatio, VISIONS } from './helpers/color-vision.mjs';
 import { setupGame } from './helpers/harness.mjs';
 
 const all = (h, selector) => h.root.querySelectorAll(selector);
@@ -46,6 +47,30 @@ describe('색깔!', () => {
     k.go();
     k.key(String(k.state().options.findIndex((o) => o.name === k.state().ink) + 1));
     assert.equal(k.judge.verdict.result, 'win');
+  });
+
+  test('색약인 사람 눈으로 봐도 다섯 색이 모두 한눈에 구분된다', () => {
+    // 일반·적색약·녹색약·청색약 눈으로 본 모든 두 색의 거리가 0.12 이상(0.02가 겨우 알아챌 차이)
+    for (const vision of VISIONS) {
+      for (let i = 0; i < COLORS.length; i += 1) {
+        for (let j = i + 1; j < COLORS.length; j += 1) {
+          const [a, b] = [COLORS[i], COLORS[j]];
+          const d = colorDistance(a.hex, b.hex, vision);
+          assert.ok(d >= 0.12, `${vision}: ${a.name}-${b.name} 거리 ${d.toFixed(3)}`);
+        }
+      }
+    }
+  });
+
+  test('버튼 글씨는 바탕색에 맞춰 흰 글씨·검은 글씨로 잘 읽힌다(명암비 4.5 이상)', () => {
+    for (const c of COLORS) {
+      assert.ok(contrastRatio(c.text, c.hex) >= 4.5, `${c.name} ${c.text} on ${c.hex}`);
+    }
+    const h = setupGame(color, { level: 3, seed: 2 });
+    for (const button of all(h, '[data-color]')) {
+      const c = COLORS.find((x) => x.name === button.dataset.color);
+      assert.equal(button.style.color, c.text, c.name);
+    }
   });
 
   test('3단계부터 버튼에도 엉뚱한 색 이름이 적힌다', () => {

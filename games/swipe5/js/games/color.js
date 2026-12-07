@@ -1,12 +1,14 @@
 // 색깔! — 색 이름 글자가 다른 색으로 칠해져 있을 때, "글자 색" 버튼을 탭(뜻에 속지 않기)
 // 3단계부터는 버튼에도 엉뚱한 색 이름이 적혀 있습니다. PC는 숫자키 1~4.
 
+// 색약인 사람도 구분되도록 색마다 밝기를 크게 벌렸습니다(어두운 빨강·파랑, 중간 초록, 밝은 보라·노랑).
+// 적록색약 눈에는 빨강·초록이 밝기로, 파랑·보라도 밝기로 갈립니다. text는 그 버튼 위 글씨 색.
 export const COLORS = Object.freeze([
-  { name: '빨강', hex: '#e11d48' },
-  { name: '파랑', hex: '#2563eb' },
-  { name: '초록', hex: '#16a34a' },
-  { name: '노랑', hex: '#eab308' },
-  { name: '보라', hex: '#9333ea' }
+  { name: '빨강', hex: '#b91c1c', text: '#ffffff' },
+  { name: '파랑', hex: '#1e40af', text: '#ffffff' },
+  { name: '초록', hex: '#4caf50', text: '#1d1a16' },
+  { name: '노랑', hex: '#fde047', text: '#1d1a16' },
+  { name: '보라', hex: '#c084fc', text: '#1d1a16' }
 ]);
 
 export default {
@@ -17,17 +19,22 @@ export default {
   time: { base: 2800, min: 2000 },
   styles: `
     .game--color .color-word {
+      --edge: var(--ink);
       position: absolute; left: 0; right: 0; top: 22%; margin: 0; text-align: center;
       font-size: clamp(72px, 24vw, 120px); font-weight: 900; letter-spacing: -0.04em;
+      /* 얇은 테두리: 밝은 바탕의 노랑, 어두운 바탕의 파랑도 또렷하게 */
+      text-shadow:
+        -1.5px -1.5px 0 var(--edge), 1.5px -1.5px 0 var(--edge), -1.5px 1.5px 0 var(--edge),
+        1.5px 1.5px 0 var(--edge), 0 -2px 0 var(--edge), 0 2px 0 var(--edge),
+        -2px 0 0 var(--edge), 2px 0 0 var(--edge);
     }
     .game--color .color-options {
       position: absolute; left: 16px; right: 16px; bottom: 10%;
       display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;
     }
     .game--color .color-option {
-      min-height: 84px; border: 0; border-radius: 20px; color: #fff;
+      min-height: 84px; border: 0; border-radius: 20px;
       font-size: 26px; font-weight: 900; touch-action: none;
-      text-shadow: 0 2px 0 rgb(0 0 0 / 30%);
     }
     .game--color .color-option.is-right { outline: 6px solid var(--ink); outline-offset: 3px; }
   `,
@@ -50,7 +57,7 @@ export default {
         {
           className: 'color-option',
           text: labels[i],
-          style: { background: option.hex },
+          style: { background: option.hex, color: option.text },
           attrs: { type: 'button', 'aria-label': option.name }
         },
         box
