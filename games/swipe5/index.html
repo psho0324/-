@@ -98,6 +98,17 @@
         </header>
         <div class="timer" aria-hidden="true"><div class="timer__bar" data-timer></div></div>
         <div class="feed" data-feed></div>
+        <!-- 멈춤: 앱을 잠깐 나갔다 오면(전화·다른 앱) 하던 판만 무효, 점수·목숨은 그대로 -->
+        <div class="pause" data-pause role="dialog" aria-label="멈춤" hidden>
+          <p class="pause__title">잠깐 멈췄어요</p>
+          <p class="pause__text">점수와 목숨은 그대로예요.<br />하던 게임은 처음부터 다시 해요.</p>
+          <div class="pause__actions">
+            <button class="btn btn--primary btn--huge" type="button" data-action="resume">
+              이어서 하기
+            </button>
+            <button class="btn btn--ghost" type="button" data-action="quit">그만하기</button>
+          </div>
+        </div>
       </section>
 
       <!-- 게임오버: 화면 아무 곳이나 탭하면 바로 다시 시작 -->

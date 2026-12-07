@@ -146,6 +146,94 @@ describe('runner', () => {
     assert.equal(t.scheduler.pendingFrames(), 0);
   });
 
+  test('멈춤(pause): 하던 판은 무효, 점수·목숨은 그대로, 이어서 하면(resume) 같은 게임부터', async () => {
+    const started = [];
+    const slow = (id) => ({
+      id,
+      word: '해!',
+      type: 'tap',
+      start(ctx) {
+        started.push(id);
+        ctx.after(300, () => ctx.lose('아쉬워'));
+      }
+    });
+    const t = setup([slow('a'), slow('b')]);
+    const done = t.runner.run({ gameIds: ['a', 'b'], lives: 2, levelEvery: 7, seed: 3 });
+    const spin = async (ms) => {
+      for (let i = 0; i < ms / 16; i += 1) {
+        t.scheduler.advance(16);
+        await new Promise((r) => setImmediate(r));
+      }
+    };
+    while (t.runner.debug.phase !== 'play') await spin(16);
+    await spin(100); // 판정(300ms) 전에 앱을 나감
+    const interrupted = t.runner.debug.game;
+    assert.equal(t.runner.pause(), true);
+    assert.equal(t.runner.pause(), false, '이미 멈춤');
+    await spin(5000); // 멈춘 동안은 다음 카드로 넘어가지 않음
+    assert.equal(t.runner.debug.phase, 'paused');
+    assert.equal(t.runner.running, true);
+    assert.equal(t.runner.paused, true);
+    assert.deepEqual(started, [interrupted], '멈춘 동안 새 카드 없음');
+    assert.deepEqual(t.runner.debug.history, [], '무효: 기록 없음');
+    assert.equal(t.hudLog.at(-1).lives, 2, '목숨 그대로');
+
+    assert.equal(t.runner.resume(), true);
+    const result = await drive(done, t.scheduler);
+    assert.equal(started[1], interrupted, '이어서 하면 같은 게임을 처음부터');
+    assert.equal(result.aborted, false);
+    assert.equal(result.history.length, 2, '무효가 된 판은 기록에 없음');
+    assert.equal(result.history[0].id, interrupted);
+  });
+
+  test('결과를 보여 주는 중에 멈추면 그 판의 결과는 남고, 이어서 하면 다음 판으로', async () => {
+    let round = 0;
+    const game = {
+      id: 'g',
+      word: '해!',
+      type: 'tap',
+      start(ctx) {
+        round += 1;
+        const win = round === 1;
+        ctx.after(20, () => (win ? ctx.win('좋아') : ctx.lose('아쉬워')));
+      }
+    };
+    const t = setup([game]);
+    const done = t.runner.run({ gameIds: ['g'], lives: 1, levelEvery: 7, seed: 1 });
+    while (t.runner.debug.phase !== 'result') {
+      t.scheduler.advance(16);
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(t.runner.pause(), true);
+    for (let i = 0; i < 100; i += 1) {
+      t.scheduler.advance(16);
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(round, 1);
+    assert.equal(t.runner.debug.history.length, 1);
+    t.runner.resume();
+    const result = await drive(done, t.scheduler);
+    assert.equal(result.score, 1);
+    assert.equal(round, 2);
+  });
+
+  test('멈춘 채로 그만두면(stop) 판이 끝나고 남는 리스너가 없다', async () => {
+    const t = setup([instant('a', 'win', { start: (ctx) => ctx.onTap(() => ctx.win()) })]);
+    const done = t.runner.run({ gameIds: ['a'], lives: 3, levelEvery: 7, seed: 1 });
+    while (t.runner.debug.phase !== 'play') {
+      t.scheduler.advance(16);
+      await new Promise((r) => setImmediate(r));
+    }
+    t.runner.pause();
+    t.runner.stop();
+    const result = await drive(done, t.scheduler);
+    assert.equal(result.aborted, true);
+    assert.equal(t.runner.running, false);
+    assert.equal(t.runner.paused, false);
+    assert.equal(countAllListeners(t.doc), 0);
+    assert.equal(t.runner.pause(), false, '진행 중이 아니면 멈출 것이 없음');
+  });
+
   test('넘어간 카드는 지워져 쌓이지 않는다', async () => {
     const t = setup([instant('a', 'win'), instant('b', 'lose')]);
     let maxCards = 0;

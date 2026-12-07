@@ -110,6 +110,7 @@ async function start(mode) {
   const config = practice ? MODES.practice : MODES.endless;
   $('[data-mode-label]').textContent = practice ? `연습 ${registry.get(mode.gameId).word}` : '';
   shownLevel = mode.startLevel ?? 1;
+  showPause(false);
   showScreen(app, 'play');
   const result = await runner.run({
     gameIds: practice ? [mode.gameId] : registry.ids(),
@@ -118,7 +119,22 @@ async function start(mode) {
     startLevel: mode.startLevel ?? 1,
     seed: mode.seed
   });
-  if (!result.aborted) showOver(mode, result);
+  if (!result.aborted) {
+    showPause(false); // 마지막 결과를 보여 주다 멈췄어도 게임오버 화면으로
+    showOver(mode, result);
+  }
+}
+
+// 멈춤 화면: 앱을 잠깐 나가면(전화·다른 앱) 하던 판만 무효로 하고, 이어서 하기를 기다립니다.
+function showPause(shown) {
+  $('[data-pause]').hidden = !shown;
+}
+function pauseGame() {
+  if (runner.pause()) showPause(true);
+}
+function resumeGame() {
+  showPause(false);
+  runner.resume();
 }
 
 function showOver(mode, result) {
@@ -147,6 +163,7 @@ function showOver(mode, result) {
 }
 
 function quit() {
+  showPause(false);
   runner.stop();
   go(lastMode.kind === 'practice' ? 'practice' : 'home');
 }
@@ -164,6 +181,7 @@ app.addEventListener('click', (event) => {
   else if (action === 'settings') go('settings');
   else if (action === 'home') go('home');
   else if (action === 'quit') quit();
+  else if (action === 'resume') resumeGame();
   else if (action === 'install') installPrompt?.prompt();
 });
 
@@ -212,9 +230,10 @@ document.addEventListener(
   { passive: false }
 );
 
-// 앱이 백그라운드로 가면 진행 중인 판을 그만둡니다(시간이 흘러 억울하게 지지 않도록).
+// 앱이 백그라운드로 가면 멈춥니다: 시간이 흘러 억울하게 지지 않도록 하던 판만 무효로 하고,
+// 점수·목숨은 그대로 둔 채 돌아와서 "이어서 하기"를 누르면 같은 게임부터 다시 합니다.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && runner.running && !TEST_MODE) quit();
+  if (document.hidden && runner.running) pauseGame();
 });
 
 // 안드로이드 크롬: 설치 버튼

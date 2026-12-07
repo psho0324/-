@@ -35,6 +35,16 @@ export function createRunner({
   let runCount = 0;
   let current = null; // { judge, session }
   let running = false;
+  // 멈춤(앱을 잠깐 나감): 하던 판만 무효로 하고, 이어서 하기를 누를 때까지 다음 카드를 기다립니다.
+  let paused = false;
+  let wake = null;
+  const untilResumed = () =>
+    paused ? new Promise((resolve) => (wake = resolve)) : Promise.resolve();
+  function wakeUp() {
+    const fn = wake;
+    wake = null;
+    fn?.();
+  }
   // 테스트·디버그용 현재 상태(?test 주소에서 window.__swipe5로 보입니다)
   const debug = { phase: 'idle', game: null, level: 1, verdict: null, session: null, history: [] };
 
@@ -76,12 +86,12 @@ export function createRunner({
     }
     hud.timer(1);
     await feed.slideIn(card, T.slide);
-    if (!alive()) return { card, verdict: { result: 'abort' } };
+    if (!alive() || paused) return { card, verdict: { result: 'abort' } };
 
     if (!judge.done) {
       debug.phase = 'cue';
       await feed.cue(card, Math.round(cueDuration(level, maxLevel) * (T.cueScale ?? 1)));
-      if (!alive()) return { card, verdict: { result: 'abort' } };
+      if (!alive() || paused) return { card, verdict: { result: 'abort' } };
 
       debug.phase = 'play';
       const countdown = createCountdown(duration, scheduler.now);
@@ -134,6 +144,7 @@ export function createRunner({
     const summary = (aborted) => {
       if (alive()) {
         running = false;
+        paused = false; // 마지막 결과를 보여 주다 멈췄어도 게임오버로 끝
         debug.phase = aborted ? 'idle' : 'over';
       }
       return { ...progress.snapshot(), seed, history: progress.history(), aborted };
@@ -141,13 +152,22 @@ export function createRunner({
     hud.update(progress.snapshot());
     debug.history = [];
     let badge = '';
+    let retryId = null; // 멈춰서 무효가 된 게임: 이어서 할 때 같은 게임을 처음부터(어려운 게임 건너뛰기 방지)
 
     while (!progress.isOver()) {
-      const game = registry.get(progress.nextGameId());
+      await untilResumed();
+      if (!alive()) return summary(true);
+      const game = registry.get(retryId ?? progress.nextGameId());
+      retryId = null;
       const { level, maxLevel } = progress.snapshot();
       const { card, verdict } = await playOne(game, level, maxLevel, random, badge, alive);
+      if (!alive()) return summary(true);
+      if (verdict.result === 'abort') {
+        if (!paused) return summary(true);
+        retryId = game.id; // 단계 배지도 그대로 두어 다시 보여 줍니다
+        continue;
+      }
       badge = '';
-      if (!alive() || verdict.result === 'abort') return summary(true);
 
       const { levelUp } = progress.record(verdict.result, verdict.detail);
       debug.verdict = verdict;
@@ -170,6 +190,7 @@ export function createRunner({
   function stop() {
     runCount += 1;
     running = false;
+    paused = false;
     if (current) {
       current.judge.abort();
       current.session.stop();
@@ -177,14 +198,45 @@ export function createRunner({
     }
     feed.clear();
     debug.phase = 'idle';
+    wakeUp(); // 멈춰 있던 진행도 끝내도록 깨움
+  }
+
+  /**
+   * 멈춤(앱을 잠깐 나갔을 때): 하던 판은 무효(점수·목숨 그대로), 이어서 하기 전까지 다음 카드 없음.
+   * 이미 판정이 나 결과를 보여 주는 중이었다면 그 결과는 남습니다. 멈췄으면 true.
+   */
+  function pause() {
+    if (!running || paused) return false;
+    paused = true;
+    debug.phase = 'paused';
+    if (current) {
+      current.judge.abort();
+      current.session.stop();
+      current = null;
+    }
+    feed.cancel(); // 넘김·지시 단어·결과 표시를 기다리던 것을 바로 끝냄
+    return true;
+  }
+
+  /** 이어서 하기: 멈춰서 무효가 된 게임부터 다시. 이어서 했으면 true */
+  function resume() {
+    if (!paused) return false;
+    paused = false;
+    wakeUp();
+    return true;
   }
 
   return {
     run,
     stop,
+    pause,
+    resume,
     debug,
     get running() {
       return running;
+    },
+    get paused() {
+      return paused;
     }
   };
 }

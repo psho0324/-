@@ -591,6 +591,46 @@ button {
   pointer-events: none;
 }
 
+/* ── 멈춤(앱을 잠깐 나갔다 왔을 때) ── */
+/* 위쪽 HUD(목숨·점수)는 그대로 보이게 두고, 그 아래 게임 영역만 가립니다. */
+.pause {
+  position: absolute;
+  inset: calc(var(--safe-top) + 58px) 0 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 24px calc(24px + var(--safe-bottom));
+  background: var(--bg);
+  text-align: center;
+}
+
+.pause[hidden] {
+  display: none;
+}
+
+.pause__title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 900;
+}
+
+.pause__text {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.pause__actions {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 320px;
+  margin-top: 28px;
+}
+
 /* ── 게임오버 ── */
 .screen--over {
   align-items: center;

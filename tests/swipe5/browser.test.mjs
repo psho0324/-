@@ -339,6 +339,53 @@ describe('도전 모드 한 판', () => {
     await close();
   });
 
+  test('앱을 잠깐 나갔다 오면 멈춤 화면: 이어서 하기는 점수·목숨 그대로 같은 게임부터, 그만하기는 처음 화면', async () => {
+    const { page, problems, t, close } = await open('?test');
+    const setHidden = (hidden) =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          get: () => (value ? 'hidden' : 'visible')
+        });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+    const pauseShown = () => page.evaluate(() => !document.querySelector('[data-pause]').hidden);
+
+    await page.click('[data-action="start"]');
+    await t.waitPlay();
+    const first = await page.evaluate(() => window.__swipe5.game);
+    await solvers[first].win(t);
+    assert.equal((await t.waitVerdict()).result, 'win');
+    await t.until(() => window.__swipe5.phase !== 'result');
+    await t.waitPlay();
+    const interrupted = await page.evaluate(() => window.__swipe5.game);
+
+    await setHidden(true); // 전화·다른 앱으로 나감
+    assert.equal(await t.phase(), 'paused');
+    assert.equal(await pauseShown(), true);
+    await t.run(5000);
+    assert.equal(await t.phase(), 'paused', '나가 있는 동안 시간이 흘러도 지지 않음');
+    await setHidden(false);
+    assert.equal(await pauseShown(), true, '돌아와도 누를 때까지 기다림');
+    assert.equal(await page.textContent('[data-score]'), '1');
+    assert.equal(await page.textContent('[data-lives]'), '♥♥♥');
+
+    await page.click('[data-pause] [data-action="resume"]');
+    assert.equal(await pauseShown(), false);
+    await t.waitPlay();
+    assert.equal(await page.evaluate(() => window.__swipe5.game), interrupted, '같은 게임부터');
+    assert.equal(await page.textContent('[data-score]'), '1');
+
+    await setHidden(true);
+    await page.click('[data-pause] [data-action="quit"]');
+    assert.equal(await visible(page, 'home'), true);
+    assert.equal(await pauseShown(), false);
+    assert.equal(await t.phase(), 'idle');
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
   test('Esc(또는 ✕)로 그만두면 기록하지 않고 처음 화면으로', async () => {
     const { page, t, close } = await open('?test');
     await page.click('[data-action="start"]');
