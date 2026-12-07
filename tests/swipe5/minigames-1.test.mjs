@@ -194,6 +194,15 @@ describe('피해!', () => {
     assert.deepEqual(h.judge.verdict, { result: 'lose', detail: '맞았어요', reason: 'lose' });
   });
 
+  test('지시 단어 동안 미리 대고 있던 손가락으로 시작하자마자 움직일 수 있다', () => {
+    const h = setupGame(dodge, { level: 1, seed: 1 });
+    const startX = h.state().player.x;
+    h.down(180, 400); // 지시 단어를 보며 미리 대고 있음
+    h.go();
+    h.move(240, 400);
+    assert.ok(h.state().player.x > startX + 50, `움직임: ${startX} → ${h.state().player.x}`);
+  });
+
   test('공을 피해 다니면 끝까지 버텨 성공', () => {
     for (const level of [1, 6]) {
       for (const seed of [1, 2, 3]) {

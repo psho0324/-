@@ -99,6 +99,85 @@ describe('입력', () => {
     assert.deepEqual(seen, ['down ArrowLeft', 'up ArrowLeft']);
   });
 
+  test('지시 단어 동안 미리 대고 있던 손가락은 시작(go)과 함께 드래그·누르기·스와이프로 이어진다', () => {
+    // 드래그: 시작할 때의 위치에서 start, 그 뒤 움직임은 이어서
+    const drags = [];
+    const d = setupGame(
+      game((ctx) =>
+        ctx.onDrag({
+          start: (p) => drags.push(`start ${p.x}`),
+          move: (p, prev) => drags.push(p.x - prev.x),
+          end: () => drags.push('end')
+        })
+      )
+    );
+    d.down(10, 10);
+    d.move(20, 10); // go 전 움직임은 무시하되 위치는 기억
+    d.go();
+    d.move(35, 10);
+    d.up(35, 10);
+    assert.deepEqual(drags, ['start 20', 15, 'end']);
+
+    // 누르기: go부터 누른 것으로 보고, 누른 시간도 go부터
+    const presses = [];
+    const p = setupGame(
+      game((ctx) => {
+        ctx.onPress(() => presses.push('down'));
+        ctx.onRelease((held) => presses.push(`up ${held}`));
+      })
+    );
+    p.down();
+    p.advance(200);
+    p.go();
+    assert.equal(p.session.ctx.pressing, true);
+    p.advance(100);
+    p.up();
+    // 스페이스바를 미리 누르고 있던 경우도 같음
+    const k = setupGame(
+      game((ctx) => {
+        ctx.onPress(() => presses.push('key down'));
+        ctx.onRelease((held) => presses.push(`key up ${held}`));
+      })
+    );
+    k.key(' ');
+    k.go();
+    k.advance(50);
+    k.key(' ', 'keyup');
+    assert.deepEqual(presses, ['down', 'up 100', 'key down', 'key up 50']);
+
+    // 스와이프: go 때 위치에서 출발
+    const dirs = [];
+    const s = setupGame(game((ctx) => ctx.onSwipe((dir) => dirs.push(dir))));
+    s.down(100, 100);
+    s.go();
+    s.move(100, 60);
+    assert.deepEqual(dirs, ['up']);
+  });
+
+  test('미리 대고 있던 손가락은 탭으로 치지 않고, go 전에 뗀 손가락은 이어받지 않는다', () => {
+    const seen = [];
+    const h = setupGame(
+      game((ctx) => {
+        ctx.onTap(() => seen.push('tap'));
+        ctx.onPress(() => seen.push('press'));
+      })
+    );
+    h.down(5, 5, 1);
+    h.down(6, 6, 2);
+    h.up(6, 6, 2); // 뗀 손가락
+    h.go();
+    h.up(5, 5, 1);
+    assert.deepEqual(seen, ['press'], '누르기만 이어받고 탭은 아님(한 번만)');
+
+    const drags = [];
+    const gone = setupGame(game((ctx) => ctx.onDrag({ start: () => drags.push('start') })));
+    gone.down(10, 10);
+    gone.up(10, 10);
+    gone.go();
+    gone.move(30, 10);
+    assert.deepEqual(drags, []);
+  });
+
   test('드래그는 이전 점과 함께 이동을 알려 준다', () => {
     const moves = [];
     const h = setupGame(game((ctx) => ctx.onDrag({ move: (p, prev) => moves.push(p.x - prev.x) })));

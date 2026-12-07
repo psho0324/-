@@ -194,6 +194,46 @@ export function createGameContext({
     () =>
       cancels.forEach((cancel) => cancel());
 
+  // 미리 대고 있던 손가락: 지시 단어가 보이는 동안(go 전) 화면에 대고 있던 손가락·스페이스바를
+  // 기억했다가, 시작(go)할 때 드래그·누르기·스와이프가 이어받습니다.
+  // 탭은 이어받지 않습니다(미리 누른 것이 탭으로 세어지면 "너무 빨라요" 같은 억울한 판정이 나므로).
+  const heldPointers = new Map(); // pointerId → 마지막 위치
+  let spaceHeld = false;
+  const adopters = []; // go 때 부를 이어받기 함수
+  function watch(target, type, handler) {
+    target.addEventListener(type, handler);
+    track(() => target.removeEventListener(type, handler));
+  }
+  watch(root, 'pointerdown', (event) => heldPointers.set(event.pointerId, pointOf(event)));
+  watch(root, 'pointermove', (event) => {
+    if (heldPointers.has(event.pointerId)) heldPointers.set(event.pointerId, pointOf(event));
+  });
+  const forget = (event) => heldPointers.delete(event.pointerId);
+  watch(root, 'pointerup', forget);
+  watch(root, 'pointercancel', forget);
+  watch(doc, 'keydown', (event) => {
+    if (isSpace(event)) spaceHeld = true;
+  });
+  watch(doc, 'keyup', (event) => {
+    if (isSpace(event)) spaceHeld = false;
+  });
+  /** 지금 대고 있는 손가락 중 마지막에 댄 것: { id, point } 또는 null */
+  function heldPointer() {
+    const last = [...heldPointers].at(-1);
+    return last ? { id: last[0], point: last[1] } : null;
+  }
+  function adopt(fn) {
+    adopters.push(fn);
+    return track(() => adopters.splice(adopters.indexOf(fn), 1));
+  }
+  function captureHeld(id) {
+    try {
+      root.setPointerCapture?.(id);
+    } catch {
+      // 이미 떼어진 포인터 등은 무시
+    }
+  }
+
   /** 위치가 필요한 탭(손가락·마우스만) */
   function onPointerDown(fn) {
     return on(root, 'pointerdown', (event) => {
@@ -231,6 +271,14 @@ export function createGameContext({
       const held = scheduler.now() - press.at;
       for (const fn of [...press.up]) fn(held, event);
     };
+    adopt(() => {
+      if (press.source) return;
+      const held = heldPointer();
+      if (held) {
+        captureHeld(held.id);
+        begin(`p${held.id}`, held.point, null);
+      } else if (spaceHeld) begin('key', null, null);
+    });
     on(root, 'pointerdown', (event) => {
       capture(event);
       begin(`p${event.pointerId}`, pointOf(event), event);
@@ -269,6 +317,14 @@ export function createGameContext({
       end?.(pointOf(event), event);
     };
     return all(
+      adopt(() => {
+        const held = heldPointer();
+        if (id !== null || !held) return;
+        captureHeld(held.id);
+        id = held.id;
+        last = held.point;
+        start?.(last, null);
+      }),
       on(root, 'pointerdown', (event) => {
         capture(event);
         if (id !== null) return;
@@ -308,6 +364,15 @@ export function createGameContext({
     };
     const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
     return all(
+      adopt(() => {
+        const held = heldPointer();
+        if (id !== null || !held) return;
+        captureHeld(held.id);
+        id = held.id;
+        origin = held.point;
+        startedAt = scheduler.now();
+        fired = false;
+      }),
       on(root, 'pointerdown', (event) => {
         capture(event);
         id = event.pointerId;
@@ -474,6 +539,7 @@ export function createGameContext({
       armed = true;
       goAt = scheduler.now();
       for (const entry of waiting.splice(0)) if (!entry.cancelled) schedule(entry);
+      for (const fn of [...adopters]) if (active()) run(fn); // 미리 대고 있던 손가락 이어받기
       if (frames.length > 0) startLoop();
     },
     /** 시간 초과: 게임이 등록한 판정을 먼저 묻고, 없으면 timeoutResult */
