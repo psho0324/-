@@ -133,6 +133,7 @@ function pauseGame() {
   if (runner.pause()) showPause(true);
 }
 function resumeGame() {
+  sound.unlock(); // 앱이 뒤로 가 있는 동안 끊긴 소리를 다시 켬(누르는 순간이어야 허용됨)
   showPause(false);
   runner.resume();
 }
@@ -211,10 +212,10 @@ for (const input of $$('[data-setting]')) {
   });
 }
 
-// 첫 터치·키 입력에서 소리를 깨웁니다(브라우저 정책).
+// 터치·키 입력 때마다 소리를 깨웁니다(브라우저 정책). 앱을 나갔다 와서 끊긴 소리도 다시 켜집니다.
 const unlock = () => sound.unlock();
-document.addEventListener('pointerdown', unlock, { once: true, capture: true });
-document.addEventListener('keydown', unlock, { once: true, capture: true });
+document.addEventListener('pointerdown', unlock, { capture: true });
+document.addEventListener('keydown', unlock, { capture: true });
 
 // 모바일: 확대·길게 누르기 메뉴·텍스트 선택·당겨서 새로고침 막기(연습 목록·설정만 스크롤 허용)
 const stop = (event) => event.preventDefault();

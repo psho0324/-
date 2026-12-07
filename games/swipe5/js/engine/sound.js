@@ -1,5 +1,6 @@
 // 효과음: Web Audio로 직접 합성(소리 파일 없음)
-// 브라우저는 사용자가 한 번 탭하기 전에는 소리를 막으므로, 첫 탭에서 unlock()을 부릅니다.
+// 브라우저는 사용자가 탭하기 전에는 소리를 막고, 앱이 뒤로 가면 소리를 끊습니다.
+// 그래서 탭할 때마다·이어서 하기를 누를 때 unlock()을 불러 다시 켭니다.
 
 /** 음표: freq(Hz), to(끝 주파수: 미끄러지는 소리), at(시작 s), dur(길이 s), type, gain(0~1) */
 export const SOUNDS = Object.freeze({
@@ -46,11 +47,14 @@ export function createSound({
   let audio = null;
   let enabled = true;
 
+  /** 소리 켜기. 탭할 때마다 불러도 됩니다(이미 켜져 있으면 아무 일도 안 함). */
   function unlock() {
     if (!AudioContextClass) return false;
     try {
+      if (audio?.state === 'closed') audio = null;
       audio ??= new AudioContextClass();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
+      // 앱이 뒤로 가면 아이폰은 'interrupted', 다른 브라우저는 'suspended'로 소리를 끊습니다.
+      if (audio.state !== 'running') audio.resume().catch(() => {});
       return true;
     } catch {
       audio = null;

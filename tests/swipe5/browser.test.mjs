@@ -63,10 +63,11 @@ after(async () => {
 // 가짜 시계는 CSS 움직임(카드 넘김)까지 멈추지 못하므로, 기본은 '동작 줄이기'로 열어 카드가 바로 제자리에 오게 합니다.
 async function open(
   query = '',
-  { viewport = { width: 390, height: 780 }, colorScheme, reducedMotion = 'reduce' } = {}
+  { viewport = { width: 390, height: 780 }, colorScheme, reducedMotion = 'reduce', init } = {}
 ) {
   const ctx = await browser.newContext({ viewport, colorScheme, reducedMotion, hasTouch: true });
   const page = await ctx.newPage();
+  if (init) await page.addInitScript(init); // 페이지 스크립트보다 먼저 실행(가짜 소리 장치 등)
   const problems = [];
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
   page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
@@ -382,6 +383,64 @@ describe('도전 모드 한 판', () => {
     assert.equal(await visible(page, 'home'), true);
     assert.equal(await pauseShown(), false);
     assert.equal(await t.phase(), 'idle');
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
+  test('앱을 나갔다 와서 이어서 하기를 누르면 끊겼던 소리가 다시 난다(아이폰 interrupted)', async () => {
+    // 가짜 소리 장치: 소리마다 그때 장치 상태를 기록(running이어야 실제로 들림)
+    const fakeAudio = () => {
+      const log = { contexts: [], played: [] };
+      window.__audio = log;
+      const param = () => ({ setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+      window.AudioContext = class {
+        constructor() {
+          this.state = 'suspended';
+          this.currentTime = 0;
+          this.destination = {};
+          log.contexts.push(this);
+        }
+        resume() {
+          this.state = 'running';
+          return Promise.resolve();
+        }
+        createOscillator() {
+          return {
+            frequency: param(),
+            connect() {},
+            start: () => log.played.push(this.state),
+            stop() {}
+          };
+        }
+        createGain() {
+          return { gain: param(), connect() {} };
+        }
+      };
+    };
+    const { page, problems, t, close } = await open('?test', { init: fakeAudio });
+    const setHidden = (hidden) =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+        document.dispatchEvent(new Event('visibilitychange'));
+        // 아이폰은 앱이 뒤로 가면 소리 장치를 끊김(interrupted)으로 바꾼다
+        if (value) for (const c of window.__audio.contexts) c.state = 'interrupted';
+      }, hidden);
+
+    await page.click('[data-action="start"]');
+    await t.waitPlay();
+    assert.ok(
+      await page.evaluate(() => window.__audio.played.includes('running')),
+      '처음엔 소리 남'
+    );
+
+    await setHidden(true);
+    await setHidden(false);
+    const before = await page.evaluate(() => window.__audio.played.length);
+    await page.click('[data-pause] [data-action="resume"]');
+    await t.waitPlay();
+    const after = await page.evaluate((n) => window.__audio.played.slice(n), before);
+    assert.ok(after.length > 0, '이어서 한 뒤에도 소리를 냄');
+    assert.deepEqual([...new Set(after)], ['running'], '끊긴 장치가 아니라 켜진 장치에서');
     assert.deepEqual(problems, []);
     await close();
   });

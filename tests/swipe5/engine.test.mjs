@@ -275,8 +275,10 @@ describe('진동', () => {
 describe('효과음', () => {
   function fakeAudio() {
     const started = [];
+    const instances = [];
     class FakeAudioContext {
       constructor() {
+        instances.push(this);
         this.state = 'suspended';
         this.currentTime = 0;
         this.destination = {};
@@ -312,7 +314,7 @@ describe('효과음', () => {
         };
       }
     }
-    return { FakeAudioContext, started };
+    return { FakeAudioContext, started, instances };
   }
 
   test('첫 탭(unlock) 전에는 소리를 내지 않고, 뒤에는 음표 수만큼 낸다', () => {
@@ -326,6 +328,21 @@ describe('효과음', () => {
     sound.enabled = false;
     sound.play('lose');
     assert.equal(started.length, SOUNDS.win.length);
+  });
+
+  test('앱을 나갔다 와서 소리가 끊겨도(아이폰 interrupted·다른 브라우저 suspended) 다시 켜진다', () => {
+    const { FakeAudioContext, instances } = fakeAudio();
+    const sound = createSound({ AudioContextClass: FakeAudioContext });
+    sound.unlock();
+    for (const state of ['interrupted', 'suspended']) {
+      instances[0].state = state;
+      assert.equal(sound.unlock(), true);
+      assert.equal(instances[0].state, 'running', state);
+    }
+    instances[0].state = 'closed'; // 닫혀 버렸으면 새로 만든다
+    sound.unlock();
+    assert.equal(instances.length, 2);
+    assert.equal(instances[1].state, 'running');
   });
 
   test('Web Audio가 없는 브라우저에서도 오류가 없다', () => {
