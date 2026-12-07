@@ -331,22 +331,33 @@ export const solvers = {
 
   shadow: {
     async win(t) {
+      // 별 쪽으로 가되(한 번에 8px), 잔상이 90px 안이면 잔상 반대쪽으로 비켜 감
       const box = await t.stage();
-      const { player, scale } = await t.state();
-      const center = { x: player.x, y: player.y - 110 };
+      const { scale } = await t.state();
       let finger = { x: box.width / 2, y: box.height / 2 };
       await t.page.mouse.move(...t.at(finger.x, finger.y));
       await t.page.mouse.down();
-      let angle = Math.PI / 2;
       for (let i = 0; i < 400 && !(await decided(t)); i += 1) {
-        angle += 2.4 * 0.016;
-        const want = { x: center.x + Math.cos(angle) * 110, y: center.y + Math.sin(angle) * 110 };
-        const now = (await t.state()).player;
-        finger = {
-          x: finger.x + (want.x - now.x) / scale,
-          y: finger.y + (want.y - now.y) / scale
-        };
-        await t.page.mouse.move(...t.at(finger.x, finger.y));
+        const { player, star, shadow: ghost } = await t.state();
+        if (star) {
+          const toStar = Math.hypot(star.x - player.x, star.y - player.y) || 1;
+          let want = { x: (star.x - player.x) / toStar, y: (star.y - player.y) / toStar };
+          const d = ghost ? Math.hypot(player.x - ghost.x, player.y - ghost.y) : Infinity;
+          if (d > 0 && d < 90) {
+            const k = ((90 - d) / 90) * 2;
+            want = {
+              x: want.x + ((player.x - ghost.x) / d) * k,
+              y: want.y + ((player.y - ghost.y) / d) * k
+            };
+          }
+          const n = Math.hypot(want.x, want.y) || 1;
+          const step = Math.min(8, toStar);
+          finger = {
+            x: finger.x + ((want.x / n) * step) / scale,
+            y: finger.y + ((want.y / n) * step) / scale
+          };
+          await t.page.mouse.move(...t.at(finger.x, finger.y));
+        }
         await t.run(16);
       }
       await t.page.mouse.up();

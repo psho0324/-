@@ -12,34 +12,153 @@ import { setupGame } from './helpers/harness.mjs';
 import { blend, resolveColor, THEMES } from './helpers/theme.mjs';
 
 describe('도망쳐!', () => {
-  test('계속 크게 움직이면 잔상에 잡히지 않고 버텨 성공', () => {
+  // 캐릭터가 path(t)를 따라가도록 손가락을 움직임(별은 보지 않음). 판정을 돌려줌
+  function follow(level, seed, path) {
+    const h = setupGame(shadow, { level, seed });
+    h.go();
+    const { scale } = h.state();
+    let finger = { x: 180, y: 300 };
+    h.down(finger.x, finger.y);
+    for (let t = 16; t < h.duration + 100 && !h.judge.done; t += 16) {
+      const want = path(t / 1000);
+      const now = h.state().player;
+      finger = { x: finger.x + (want.x - now.x) / scale, y: finger.y + (want.y - now.y) / scale };
+      h.move(finger.x, finger.y);
+      h.advance(16);
+    }
+    return h.judge.verdict;
+  }
+
+  // 사람처럼 별 쫓기: 캐릭터는 초당 speed px까지만, 새 별이 보이고 0.2초 뒤에야 방향을 틀고,
+  // 잔상이 90px 안에 들어오면 잔상 반대쪽으로 비켜 감
+  function chaseStars(level, seed, speed = 450) {
+    const h = setupGame(shadow, { level, seed });
+    h.go();
+    const { scale } = h.state();
+    let finger = { x: 180, y: 300 };
+    let dir = { x: 0, y: -1 };
+    let seen = null;
+    let seenAt = 0;
+    h.down(finger.x, finger.y);
+    for (let t = 0; t < h.duration + 100 && !h.judge.done; t += 16) {
+      const { player, star, shadow: ghost } = h.state();
+      if (star && (!seen || star.x !== seen.x || star.y !== seen.y)) {
+        seen = star;
+        seenAt = t;
+      }
+      if (star && t - seenAt >= 200) {
+        let want = { x: star.x - player.x, y: star.y - player.y };
+        let n = Math.hypot(want.x, want.y) || 1;
+        want = { x: want.x / n, y: want.y / n };
+        const d = ghost ? Math.hypot(player.x - ghost.x, player.y - ghost.y) : Infinity;
+        if (d > 0 && d < 90) {
+          const k = ((90 - d) / 90) * 2;
+          want = {
+            x: want.x + ((player.x - ghost.x) / d) * k,
+            y: want.y + ((player.y - ghost.y) / d) * k
+          };
+        }
+        n = Math.hypot(want.x, want.y) || 1;
+        dir = { x: want.x / n, y: want.y / n };
+      }
+      const step = speed * 0.016;
+      finger = { x: finger.x + (dir.x * step) / scale, y: finger.y + (dir.y * step) / scale };
+      h.move(finger.x, finger.y);
+      h.advance(16);
+    }
+    return h.judge.verdict;
+  }
+
+  test('별을 하나씩 다 먹으면 성공(먹으면 다음 별이 나타남)', () => {
     for (const level of [1, 6]) {
       for (const seed of [1, 2]) {
         const h = setupGame(shadow, { level, seed });
         h.go();
-        const { player, scale } = h.state();
-        const center = { x: player.x, y: player.y - 110 };
+        const { needed, scale } = h.state();
+        assert.ok(needed >= 2, `별 ${needed}개`);
         let finger = { x: 180, y: 300 };
         h.down(finger.x, finger.y);
-        let angle = Math.PI / 2; // 시작점: 원의 아래쪽(= 처음 위치)
-        for (let t = 0; t < h.duration + 100 && !h.judge.done; t += 16) {
-          angle += 2.4 * 0.016;
-          const want = { x: center.x + Math.cos(angle) * 110, y: center.y + Math.sin(angle) * 110 };
-          const now = h.state().player;
-          finger = {
-            x: finger.x + (want.x - now.x) / scale,
-            y: finger.y + (want.y - now.y) / scale
-          };
+        const stars = [];
+        for (let t = 0; t < h.duration && !h.judge.done; t += 16) {
+          const { player, star, eaten } = h.state();
+          if (stars.length === eaten) stars.push({ ...star });
+          // 별 쪽으로 곧장(한 번에 최대 8px)
+          const dx = star.x - player.x;
+          const dy = star.y - player.y;
+          const k = Math.min(1, 8 / (Math.hypot(dx, dy) || 1));
+          finger = { x: finger.x + (dx * k) / scale, y: finger.y + (dy * k) / scale };
           h.move(finger.x, finger.y);
           h.advance(16);
         }
-        assert.deepEqual(
-          h.judge.verdict,
-          { result: 'win', detail: '버텼다!', reason: 'timeout' },
-          `L${level} seed${seed}`
-        );
+        assert.equal(h.state().eaten, needed, `L${level} seed${seed}`);
+        assert.equal(new Set(stars.map((p) => `${p.x},${p.y}`)).size, needed, '별마다 다른 곳');
+        assert.deepEqual(h.judge.verdict, { result: 'win', detail: '별 다 모음!', reason: 'win' });
       }
     }
+  });
+
+  test('별을 보지 않고 네모·원을 그리며 버티기만 해서는 성공할 수 없다', () => {
+    // 예전에는 잔상이 늘 내 뒤를 따라오기만 해서, 멈추지 않고 아무 모양이나 그리면 100% 성공
+    const square = (speed) => (t) => {
+      const corners = [
+        [60, 100],
+        [300, 100],
+        [300, 500],
+        [60, 500]
+      ];
+      let d = (speed * t) % 1280;
+      for (let i = 0; i < 4; i += 1) {
+        const [a, b] = [corners[i], corners[(i + 1) % 4]];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (d <= len)
+          return { x: a[0] + ((b[0] - a[0]) * d) / len, y: a[1] + ((b[1] - a[1]) * d) / len };
+        d -= len;
+      }
+      return { x: 60, y: 100 };
+    };
+    const circle = (radius, speed) => (t) => ({
+      x: 180 + radius * Math.cos((speed * t) / radius),
+      y: 300 + radius * Math.sin((speed * t) / radius)
+    });
+    const ways = [square(250), square(450), circle(60, 250), circle(110, 300), circle(150, 450)];
+    for (let level = 1; level <= 6; level += 1) {
+      let wins = 0;
+      let runs = 0;
+      for (let seed = 1; seed <= 20; seed += 1) {
+        for (const way of ways) {
+          runs += 1;
+          if (follow(level, seed, way).result === 'win') wins += 1;
+        }
+      }
+      assert.ok(wins / runs <= 0.1, `L${level}: 보지 않고 ${wins}/${runs}판 성공`);
+    }
+  });
+
+  test('사람 속도로 별을 쫓고 잔상을 비켜 가면 단계마다 거의 다 성공(별이 늘 닿을 만한 곳)', () => {
+    for (let level = 1; level <= 6; level += 1) {
+      let wins = 0;
+      for (let seed = 1; seed <= 40; seed += 1)
+        if (chaseStars(level, seed).result === 'win') wins += 1;
+      assert.ok(wins >= 36, `L${level}: 사람처럼 쫓아서 ${wins}/40판 성공`);
+    }
+  });
+
+  test('시간 안에 별을 다 못 먹으면 먹은 개수를 알려 주며 실패', () => {
+    const h = setupGame(shadow, { level: 1, seed: 1 });
+    h.go();
+    h.down(180, 300);
+    // 별에서 먼 쪽으로 좌우만 오가며 잔상은 피함(별은 안 먹음)
+    for (let t = 16; t < h.duration + 100 && !h.judge.done; t += 16) {
+      h.move(180 + 120 * Math.sin(t / 250), 300 + 60 * Math.cos(t / 250));
+      h.advance(16);
+    }
+    const { eaten, needed } = h.state();
+    assert.ok(eaten < needed);
+    assert.deepEqual(h.judge.verdict, {
+      result: 'lose',
+      detail: `별 ${eaten}/${needed}`,
+      reason: 'lose'
+    });
   });
 
   test('가만히 있으면 잔상이 나타나 잡힌다', () => {
@@ -79,6 +198,32 @@ describe('도망쳐!', () => {
         assert.ok(apart >= 0.12, `${scheme} ${vision}: 나-잔상 거리 ${apart.toFixed(3)}`);
         const seen = colorDistance(shade, bg, vision);
         assert.ok(seen >= 0.12, `${scheme} ${vision}: 잔상-바탕 거리 ${seen.toFixed(3)}`);
+      }
+    }
+  });
+
+  test('색약인 사람 눈으로도 별이 바탕·나·잔상과 구분된다(밝은·어두운 화면)', () => {
+    for (const [scheme, theme] of Object.entries(THEMES)) {
+      const h = setupGame(shadow, { level: 1, seed: 1, cssVars: theme });
+      h.go();
+      h.advance(32);
+      const brush = h.root.querySelector('canvas').getContext();
+      // 별은 원(arc)이 아닌 꼭짓점 선으로 칠함
+      const fills = brush.painted.filter((x) => x.op === 'fill' && x.arcs.length === 0);
+      assert.ok(fills.length > 0, `${scheme}: 별을 칠함`);
+      const bg = theme['--bg'];
+      const others = {
+        바탕: bg,
+        나: resolveColor('var(--blue)', theme),
+        잔상: blend(resolveColor('var(--purple)', theme), 0.55, bg)
+      };
+      for (const fill of fills) {
+        const star = blend(resolveColor(fill.style, theme), fill.alpha, bg);
+        for (const [name, other] of Object.entries(others))
+          for (const vision of VISIONS) {
+            const d = colorDistance(star, other, vision);
+            assert.ok(d >= 0.12, `${scheme} ${vision}: 별-${name} 거리 ${d.toFixed(3)}`);
+          }
       }
     }
   });
