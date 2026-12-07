@@ -19,7 +19,7 @@ const dark = variables(css.match(/prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*
 /** 밝은·어두운 화면의 색 변수 { '--bg': '#f6f1e7', ... } */
 export const THEMES = Object.freeze({ light, dark: { ...light, ...dark } });
 
-/** '#abc', '#aabbcc', 'var(--x)', 'var(--x, #fff)'를 그 화면의 #rrggbb로 */
+/** '#abc', '#aabbcc', 'hsl(h s% l%)', 'var(--x)', 'var(--x, #fff)'를 그 화면의 #rrggbb로 */
 export function resolveColor(value, theme) {
   const text = String(value).trim();
   const ref = text.match(/^var\((--[\w-]+)(?:\s*,\s*(.+))?\)$/);
@@ -28,9 +28,28 @@ export function resolveColor(value, theme) {
   if (short)
     return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase();
   if (/^#[0-9a-f]{6}$/i.test(text)) return text.toLowerCase();
+  const hsl = text.match(/^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)$/);
+  if (hsl) return hslToHex(...hsl.slice(1).map(Number));
   if (text === 'white') return '#ffffff';
   if (text === 'black') return '#000000';
   throw new Error(`색으로 읽을 수 없음: ${text}`);
+}
+
+function hslToHex(h, s, l) {
+  const sat = s / 100;
+  const light = l / 100;
+  const a = sat * Math.min(light, 1 - light);
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    return light - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  };
+  return `#${[f(0), f(8), f(4)]
+    .map((v) =>
+      Math.round(v * 255)
+        .toString(16)
+        .padStart(2, '0')
+    )
+    .join('')}`;
 }
 
 /** 반투명 색을 바탕에 섞은 색(캔버스 globalAlpha와 같은 방식) */

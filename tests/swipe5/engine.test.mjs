@@ -24,6 +24,8 @@ import { overMessage, shareText } from '../../games/swipe5/js/engine/result.js';
 import { createSound, SOUNDS } from '../../games/swipe5/js/engine/sound.js';
 import { createStore, DEFAULT_SETTINGS } from '../../games/swipe5/js/engine/storage.js';
 import { createCountdown } from '../../games/swipe5/js/engine/timer.js';
+import { inGamut, oklchToHex, sameHue } from '../../games/swipe5/js/lib/color.js';
+import { colorDistance } from './helpers/color-vision.mjs';
 
 const okGame = (extra = {}) => ({ id: 'ok', word: '해!', type: 'tap', start() {}, ...extra });
 
@@ -376,6 +378,20 @@ describe('게임오버 문구·결과 카드', () => {
     assert.match(text, /넘기는 5초 게임 2점/);
     assert.match(text, /🟩🟥🟩/);
     assert.match(text, /https:\/\/example\.com\/game\//);
+  });
+});
+
+describe('색 계산(OKLCH)', () => {
+  test('알려진 색으로 바뀌고, sameHue는 화면에 표시되는 같은 색상의 밝기 차이만 만든다', () => {
+    assert.equal(oklchToHex(0.627955, 0.257683, 29.2339), '#ff0000');
+    assert.equal(oklchToHex(1, 0, 0), '#ffffff');
+    assert.equal(oklchToHex(0, 0, 0), '#000000');
+    assert.equal(inGamut(0.9, 0.3, 260), false, '아주 밝은 진한 파랑은 화면 밖');
+    for (let hue = 0; hue < 360; hue += 15) {
+      const [a, b] = sameHue([0.62, 0.69], hue, 0.11);
+      const d = colorDistance(a, b);
+      assert.ok(Math.abs(d - 0.07) < 0.01, `색상 ${hue}: ${a}/${b} 거리 ${d.toFixed(3)}`);
+    }
   });
 });
 

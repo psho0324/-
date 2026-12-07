@@ -1,4 +1,7 @@
 // 골라! — 격자에서 색이 살짝 다른 칸 하나 찾기. 단계가 오르면 칸이 늘고 색 차이가 줄어듭니다.
+// 색 차이는 눈에 보이는 밝기(OKLCH)로 줍니다: 어떤 색상이 나와도 같은 단계면 같은 만큼 달라 보입니다.
+
+import { sameHue } from '../lib/color.js';
 
 export default {
   id: 'pick',
@@ -21,24 +24,25 @@ export default {
   start(ctx) {
     const cols = ctx.byLevel([3, 4, 4, 5, 5, 6]);
     const cells = cols * cols;
-    const diff = ctx.tune(18, 6); // 밝기 차이(%)
+    const diff = ctx.tune(0.16, 0.07); // 눈에 보이는 밝기 차이(0.02가 겨우 알아챌 차이)
     const hue = ctx.randomInt(0, 359);
-    const light = ctx.random(46, 58);
+    const light = ctx.random(0.6, 0.7);
     const odd = ctx.randomInt(0, cells - 1);
     const oddLight = light + (ctx.chance(0.5) ? diff : -diff);
+    // 채도 0.13: 선명하면서도 청색약 눈까지 차이가 유지되는 가장 높은 값
+    const [baseColor, oddColor] = sameHue([light, oddLight], hue, 0.13);
     const grid = ctx.el('div', {
       className: 'pick-grid',
       style: { gridTemplateColumns: `repeat(${cols}, 1fr)` }
     });
     const buttons = [];
     for (let i = 0; i < cells; i += 1) {
-      const l = i === odd ? oddLight : light;
       const button = ctx.el(
         'button',
         {
           className: 'pick-cell',
           attrs: { type: 'button', 'data-cell': i, 'aria-label': `${i + 1}번 칸` },
-          style: { background: `hsl(${hue} 65% ${l.toFixed(1)}%)` }
+          style: { background: i === odd ? oddColor : baseColor }
         },
         grid
       );

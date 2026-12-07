@@ -120,6 +120,29 @@ describe('골라!', () => {
     assert.ok(cell(miss, miss.state().odd).classList.contains('is-answer'));
   });
 
+  test('어떤 색상이 나와도 단계마다 같은 만큼 달라 보이고, 최고 단계도 알아볼 만하다', () => {
+    // 눈에 보이는 차이(OKLab 거리): 1단계 0.16 → 6단계 0.07. 0.02가 겨우 알아챌 차이
+    for (let level = 1; level <= 6; level += 1) {
+      const want = 0.16 + (0.07 - 0.16) * ((level - 1) / 5);
+      for (let seed = 1; seed <= 60; seed += 1) {
+        const h = setupGame(pick, { level, seed });
+        const { odd, cells } = h.state();
+        const color = (i) => resolveColor(cell(h, i).style.background, THEMES.light);
+        const [base, other] = [color((odd + 1) % cells), color(odd)];
+        const d = colorDistance(base, other);
+        const where = `L${level} seed${seed} ${base}/${other}`;
+        assert.ok(
+          Math.abs(d - want) <= 0.012,
+          `${where}: 거리 ${d.toFixed(3)}, 목표 ${want.toFixed(3)}`
+        );
+        for (const vision of VISIONS) {
+          const seen = colorDistance(base, other, vision);
+          assert.ok(seen >= want * 0.75, `${where} ${vision}: 거리 ${seen.toFixed(3)}`);
+        }
+      }
+    }
+  });
+
   test('단계가 오르면 칸 수가 늘고 색 차이가 줄어든다', () => {
     const easy = setupGame(pick, { level: 1 }).state();
     const hard = setupGame(pick, { level: 6 }).state();
