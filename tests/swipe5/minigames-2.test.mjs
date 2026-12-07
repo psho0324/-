@@ -8,7 +8,9 @@ import math, { makeQuestion } from '../../games/swipe5/js/games/math.js';
 import pick from '../../games/swipe5/js/games/pick.js';
 import wait from '../../games/swipe5/js/games/wait.js';
 import { createSeededRandom } from '../../games/swipe5/js/engine/random.js';
+import { colorDistance, contrastRatio, VISIONS } from './helpers/color-vision.mjs';
 import { setupGame } from './helpers/harness.mjs';
+import { cssRule, resolveColor, THEMES } from './helpers/theme.mjs';
 
 const cell = (h, index) => h.root.querySelectorAll('[data-cell]')[index];
 const option = (h, value) =>
@@ -45,6 +47,27 @@ describe('기다려!', () => {
       slow.advance(500);
       slow.tap();
       assert.equal(slow.judge.verdict?.detail, '늦었어요', `0.5초 seed${seed}`);
+    }
+  });
+
+  test('색약인 사람 눈으로도 초록으로 바뀐 순간이 보이고 글씨가 잘 읽힌다(밝은·어두운 화면)', () => {
+    const waiting = cssRule(wait.styles, '.game--wait .wait-light');
+    const now = { ...waiting, ...cssRule(wait.styles, '.game--wait .wait-light.is-green') };
+    for (const [scheme, theme] of Object.entries(THEMES)) {
+      const before = resolveColor(waiting.background, theme);
+      const after = resolveColor(now.background, theme);
+      for (const vision of VISIONS) {
+        const d = colorDistance(before, after, vision);
+        assert.ok(d >= 0.12, `${scheme} ${vision}: 기다려→지금 거리 ${d.toFixed(3)}`);
+      }
+      for (const [label, rule] of [
+        ['기다려', waiting],
+        ['지금', now]
+      ]) {
+        const ink = resolveColor(rule.color, theme);
+        const ratio = contrastRatio(ink, resolveColor(rule.background, theme));
+        assert.ok(ratio >= 4.5, `${scheme} ${label} 글씨 명암비 ${ratio.toFixed(2)}`);
+      }
     }
   });
 

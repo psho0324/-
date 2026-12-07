@@ -1,5 +1,12 @@
 // 기다려! — 빨간 원이 초록으로 바뀌는 순간 탭(반응 속도). 먼저 누르면 실패, 늦어도 실패.
 
+// 색약인 사람도 바뀐 순간을 알 수 있게 밝기를 크게 벌렸습니다(어두운 빨강 → 밝은 초록).
+// 적록색약 눈에는 빨강·초록이 비슷한 색이라, 어두운 원이 밝아지는 것으로 알아봅니다.
+export const LIGHTS = Object.freeze({
+  wait: { background: '#b91c1c', text: '#ffffff' },
+  go: { background: '#4ade80', text: '#1d1a16' }
+});
+
 export default {
   id: 'wait',
   word: '기다려!',
@@ -11,12 +18,14 @@ export default {
       position: absolute; left: 50%; top: 46%; translate: -50% -50%;
       width: min(62vw, 260px); aspect-ratio: 1; border-radius: 50%;
       display: grid; place-items: center;
-      background: var(--bad); color: #fff; font-size: 30px; font-weight: 900;
-      box-shadow: 0 0 0 10px color-mix(in srgb, var(--bad) 25%, transparent);
+      background: ${LIGHTS.wait.background}; color: ${LIGHTS.wait.text};
+      font-size: 30px; font-weight: 900;
+      box-shadow: 0 0 0 10px color-mix(in srgb, ${LIGHTS.wait.background} 25%, transparent);
     }
     .game--wait .wait-light.is-green {
-      background: var(--good); animation: wait-go 160ms ease-out;
-      box-shadow: 0 0 0 16px color-mix(in srgb, var(--good) 30%, transparent);
+      background: ${LIGHTS.go.background}; color: ${LIGHTS.go.text};
+      animation: wait-go 160ms ease-out;
+      box-shadow: 0 0 0 16px color-mix(in srgb, ${LIGHTS.go.background} 30%, transparent);
     }
     @keyframes wait-go { from { scale: 0.85; } to { scale: 1; } }
   `,
