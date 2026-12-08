@@ -8,6 +8,8 @@ export default {
   hint: '누르다가 초록에서 떼기',
   type: 'press',
   time: { base: 3200, min: 2400 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 69% → 1.2배 60%(README 표)
+  speedCap: 1.2,
   styles: `
     .game--pull .pull-ground { fill: #8b5a2b; }
     .game--pull .pull-carrot { fill: #f97316; stroke: #9a3412; stroke-width: 3; }

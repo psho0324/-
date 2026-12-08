@@ -11,6 +11,8 @@ export default {
   hint: '바구니로 과일 다 받기',
   type: 'drag',
   time: { base: 3600, min: 2800 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 100% → 1.6배 89%(README 표)
+  speedCap: 1.6,
 
   start(ctx) {
     const { width: w, height: h } = ctx;

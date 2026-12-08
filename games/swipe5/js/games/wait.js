@@ -13,6 +13,8 @@ export default {
   hint: '초록이 되는 순간 탭',
   type: 'tap',
   time: { base: 3200, min: 2500 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 100% → 1.4배 88%(README 표)
+  speedCap: 1.4,
   styles: `
     .game--wait .wait-light {
       position: absolute; left: 50%; top: 46%; translate: -50% -50%;

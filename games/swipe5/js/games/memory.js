@@ -7,6 +7,8 @@ export default {
   hint: '반짝인 순서대로 탭',
   type: 'tap',
   time: { base: 3800, min: 2800 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 95% → 1.7배 93%(README 표)
+  speedCap: 1.7,
   styles: `
     .game--memory .memory-grid {
       position: absolute; left: 50%; top: 46%; translate: -50% -50%;

@@ -8,6 +8,8 @@ export default {
   hint: '화살표 방향으로 쓱쓱',
   type: 'swipe',
   time: { base: 3200, min: 2600 },
+  // 최고 배속: 빨라지지 않음(사람 흉내 봇 6단계 성공률 1배 96%, 1.1배면 81%로 떨어짐, README 표)
+  speedCap: 1,
   styles: `
     .game--swipe .swipe-big {
       position: absolute; left: 50%; top: 40%; translate: -50% -50%;

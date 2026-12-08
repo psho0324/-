@@ -13,6 +13,8 @@ export default {
   hint: '좌우로 끌어서 공 피하기',
   type: 'drag',
   time: { base: 2600, min: 2200 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 99% → 2.0배 87%(README 표)
+  speedCap: 2,
   timeoutResult: 'win',
 
   start(ctx) {

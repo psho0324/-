@@ -7,6 +7,8 @@ export default {
   hint: '바늘이 초록에 오면 탭',
   type: 'tap',
   time: { base: 2600, min: 1800 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 65% → 1.2배 57%(README 표)
+  speedCap: 1.2,
   styles: `
     .game--stop .stop-track { fill: none; stroke: var(--surface-2); stroke-width: 34; }
     .game--stop .stop-zone { fill: none; stroke: var(--good); stroke-width: 34; }

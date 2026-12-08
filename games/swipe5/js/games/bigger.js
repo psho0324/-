@@ -54,6 +54,8 @@ export default {
   hint: '더 큰 수 쪽을 탭',
   type: 'tap',
   time: { base: 2200, min: 1500 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 97% → 1.6배 85%(README 표)
+  speedCap: 1.6,
   styles: `
     .game--bigger .bigger-side {
       position: absolute; top: 18%; bottom: 18%; width: calc(50% - 18px);

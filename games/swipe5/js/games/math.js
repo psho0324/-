@@ -61,6 +61,8 @@ export default {
   hint: '답을 골라 탭',
   type: 'tap',
   time: { base: 3500, min: 2400 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 95% → 1.6배 86%(README 표)
+  speedCap: 1.6,
   styles: `
     .game--math .math-question {
       position: absolute; left: 0; right: 0; top: 24%; margin: 0; text-align: center;

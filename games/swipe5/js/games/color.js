@@ -17,6 +17,8 @@ export default {
   hint: '글자의 색을 고르기',
   type: 'tap',
   time: { base: 2800, min: 2000 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 94% → 1.7배 84%(README 표)
+  speedCap: 1.7,
   styles: `
     .game--color .color-word {
       --edge: var(--ink);

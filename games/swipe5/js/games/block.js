@@ -11,6 +11,8 @@ export default {
   hint: '공 오는 쪽을 꾹 누르고 있기',
   type: 'press',
   time: { base: 3000, min: 2400 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 100% → 1.4배 85%(README 표)
+  speedCap: 1.4,
   styles: `
     .game--block .block-hero { fill: var(--blue); }
     .game--block .block-eye { fill: #fff; }

@@ -43,6 +43,8 @@ export default {
   hint: '누르고 있다가 점선에서 떼기',
   type: 'press',
   time: { base: 3500, min: 2500 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 85% → 1.3배 73%(README 표)
+  speedCap: 1.3,
   styles: `
     .game--pour .pour-cup { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
     .game--pour .pour-inside { fill: var(--surface); }

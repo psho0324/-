@@ -9,6 +9,8 @@ export default {
   hint: '색이 다른 칸 하나',
   type: 'tap',
   time: { base: 3000, min: 2200 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 97% → 2.1배 85%(README 표)
+  speedCap: 2.1,
   styles: `
     .game--pick .pick-grid {
       position: absolute; left: 50%; top: 46%; translate: -50% -50%;

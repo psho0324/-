@@ -23,6 +23,8 @@ export default {
   hint: '빨간 숫자를 ▼에 맞추고 떼기',
   type: 'drag',
   time: { base: 3500, min: 3000 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 100% → 2.2배 85%(README 표)
+  speedCap: 2.2,
   styles: `
     .game--dial .dial-body { fill: var(--surface-2); stroke: var(--line); stroke-width: 6; }
     .game--dial .dial-rim { fill: none; stroke: var(--ink); stroke-width: 3; opacity: 0.25; }

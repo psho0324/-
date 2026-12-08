@@ -7,6 +7,8 @@ export default {
   hint: '마구 눌러 풍선 터뜨리기',
   type: 'press',
   time: { base: 3000, min: 2400 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 100% → 1.2배 96%(README 표)
+  speedCap: 1.2,
   styles: `
     .game--pump .pump-balloon { fill: var(--bad); stroke: var(--ink); stroke-width: 3; }
     .game--pump .pump-shine { fill: #fff; opacity: 0.45; }

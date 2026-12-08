@@ -8,6 +8,8 @@ export default {
   hint: '과녁이 가운데 올 때 탭',
   type: 'press',
   time: { base: 2800, min: 2000 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 99% → 1.6배 88%(README 표)
+  speedCap: 1.6,
   styles: `
     .game--dart .dart-ring-1 { fill: var(--bad); }
     .game--dart .dart-ring-2 { fill: #fff; }

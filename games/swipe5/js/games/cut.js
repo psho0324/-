@@ -15,6 +15,8 @@ export default {
   hint: '선을 그어 반반으로',
   type: 'drag',
   time: { base: 3500, min: 2600 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 94% → 1.9배 82%(README 표)
+  speedCap: 1.9,
   styles: `
     .game--cut .cut-shape, .game--cut .cut-piece {
       fill: var(--yellow); stroke: var(--ink); stroke-width: 4; stroke-linejoin: round;

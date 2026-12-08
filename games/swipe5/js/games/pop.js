@@ -6,6 +6,8 @@ export default {
   hint: '뽁뽁이 전부 탭',
   type: 'tap',
   time: { base: 3200, min: 2600 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 100% → 1.4배 98%(README 표)
+  speedCap: 1.4,
   styles: `
     .game--pop .pop-sheet {
       position: absolute; left: 50%; top: 47%; translate: -50% -50%;

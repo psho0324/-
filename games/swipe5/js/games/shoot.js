@@ -9,6 +9,8 @@ export default {
   hint: '위로 튕겨 골대에 쏙',
   type: 'swipe',
   time: { base: 3000, min: 2200 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 82% → 2.2배 73%(README 표)
+  speedCap: 2.2,
   styles: `
     .game--shoot .shoot-net { fill: var(--surface-2); stroke: var(--muted); stroke-width: 2; }
     .game--shoot .shoot-post { fill: var(--ink); }

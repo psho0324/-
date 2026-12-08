@@ -12,6 +12,8 @@ export default {
   hint: '한 번에 동그라미',
   type: 'drag',
   time: { base: 4000, min: 3000 },
+  // 최고 배속: 사람 흉내 봇 6단계 성공률 1배 51% → 1.2배 44%(README 표)
+  speedCap: 1.2,
   styles: `
     .game--circle .circle-ink { fill: none; stroke: var(--ink); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
     .game--circle .circle-fit { fill: none; stroke: var(--good); stroke-width: 3; stroke-dasharray: 8 8; }
