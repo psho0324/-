@@ -46,6 +46,32 @@ describe('준비 → 시작(go)', () => {
     assert.equal(ctxRef.elapsed(), 320);
     assert.equal(ctxRef.timeLeft(), h.duration - 320);
   });
+
+  test('배속: 게임 시간(after·elapsed·frame dt·제한 시간)이 speed배로 빨리 흐른다', () => {
+    let ctxRef;
+    const fired = [];
+    const dts = [];
+    const h = setupGame(
+      game((ctx) => {
+        ctxRef = ctx;
+        ctx.after(300, () => fired.push(h.scheduler.now()));
+        ctx.frame((dt) => dts.push(dt));
+      }),
+      { speed: 1.5 }
+    );
+    assert.equal(ctxRef.speed, 1.5);
+    const start = h.scheduler.now();
+    h.go();
+    h.advance(208);
+    assert.deepEqual(fired, [start + 208], '게임 시간 300ms = 실제 200ms(16ms 간격으로 확인)');
+    assert.equal(ctxRef.elapsed(), 312);
+    assert.ok(
+      dts.every((dt) => Math.abs(dt - 0.024) < 1e-9),
+      `frame dt ${dts}`
+    );
+    h.advance(h.duration / 1.5 - 208 + 16);
+    assert.equal(h.judge.verdict?.reason, 'timeout', '제한 시간도 실제로는 1.5배 빨리 끝남');
+  });
 });
 
 describe('입력', () => {

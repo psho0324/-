@@ -267,6 +267,27 @@ describe('미니게임마다 실제 플레이: 성공과 실패', () => {
   }
 });
 
+describe('배속', () => {
+  test('확인용 주소 ?speed=1.3: 6단계·1.3배로 시작, 제한 시간이 실제로 짧고, 끝 화면에 최고 속도', async () => {
+    const { page, problems, t, close } = await open('?test&game=bigger&level=6&speed=1.3&seed=2');
+    await t.waitPlay();
+    assert.equal(await page.evaluate(() => window.__swipe5.speed), 1.3);
+    assert.equal(await page.evaluate(() => window.__swipe5.level), 6);
+    const duration = await page.evaluate(() => window.__swipe5.duration);
+    const waited = await t.until(() => window.__swipe5.verdict !== null);
+    assert.ok(
+      Math.abs(waited - duration / 1.3) <= 48,
+      `가만히 있으면 ${duration}ms가 아니라 약 ${Math.round(duration / 1.3)}ms 뒤 시간 초과: ${waited}ms`
+    );
+    await t.until(() => !document.querySelector('[data-screen="over"]').hidden, undefined, {
+      max: 40_000
+    });
+    assert.equal(await page.textContent('[data-over-speed]'), '최고 속도 9 · 1.3배');
+    assert.deepEqual(problems, []);
+    await close();
+  });
+});
+
 describe('도전 모드 한 판', () => {
   test('무작위 순서로 여러 게임을 이기고, 목숨 3개를 잃으면 게임오버 → 최고 기록 저장 → 탭 한 번 재시작', async () => {
     const { page, problems, t, close, context } = await open('?test');

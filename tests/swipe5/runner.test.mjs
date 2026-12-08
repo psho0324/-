@@ -15,11 +15,17 @@ function setup(games) {
   doc.body.append(feedEl);
   const scheduler = createFakeScheduler();
   const sounds = [];
+  const pitches = [];
   const hudLog = [];
   const runner = createRunner({
     registry: createRegistry(games),
     feed: createFeed({ feed: feedEl, scheduler }),
-    sound: { play: (name) => sounds.push(name) },
+    sound: {
+      play: (name) => sounds.push(name),
+      set pitch(value) {
+        pitches.push(value);
+      }
+    },
     haptics: { vibrate() {} },
     hud: { update: (s) => hudLog.push(s), timer() {} },
     doc,
@@ -28,7 +34,21 @@ function setup(games) {
       throw e;
     }
   });
-  return { doc, feedEl, scheduler, sounds, hudLog, runner };
+  return { doc, feedEl, scheduler, sounds, pitches, hudLog, runner };
+}
+
+/** 카드마다 지시 단어 위 배지 글(여러 줄이면 ' / '로 이음) */
+function collectBadges(t) {
+  const badges = [];
+  const origAppend = t.feedEl.append.bind(t.feedEl);
+  t.feedEl.append = (...cards) => {
+    for (const card of cards) {
+      const lines = card.querySelectorAll('.cue__badge').map((b) => b.textContent);
+      if (lines.length > 0) badges.push(lines.join(' / '));
+    }
+    origAppend(...cards);
+  };
+  return badges;
 }
 
 const instant = (id, result, extra = {}) => ({
@@ -248,5 +268,99 @@ describe('runner', () => {
       assert.ok((spins += 1) < 100000, '끝나지 않음');
     }
     assert.ok(maxCards <= 2, `카드 ${maxCards}장`);
+  });
+
+  test('최고 단계 뒤 speedEvery판마다 빨라진다: 배지·효과음·소리 높이, 판이 실제로 빨리 지나감', async () => {
+    let round = 0;
+    const gaps = []; // 게임 시간 300ms가 실제로 걸린 시간
+    let t;
+    const timed = {
+      id: 'timed',
+      word: '해!',
+      type: 'tap',
+      start(ctx) {
+        round += 1;
+        const win = round <= 4;
+        let goAt = 0;
+        ctx.after(0, () => (goAt = t.scheduler.now()));
+        ctx.after(300, () => {
+          gaps.push(t.scheduler.now() - goAt);
+          if (win) ctx.win();
+          else ctx.lose();
+        });
+      }
+    };
+    t = setup([timed]);
+    const badges = collectBadges(t);
+    const result = await drive(
+      t.runner.run({
+        gameIds: ['timed'],
+        lives: 1,
+        levelEvery: 7,
+        speedEvery: 1,
+        startLevel: 6,
+        seed: 1
+      }),
+      t.scheduler
+    );
+    assert.equal(result.score, 4);
+    assert.equal(result.speed, 1.4);
+    assert.equal(result.display, 10);
+    assert.deepEqual(badges, [
+      '빨라진다! 속도 7',
+      '빨라진다! 속도 8',
+      '빨라진다! 속도 9',
+      '빨라진다! 속도 10'
+    ]);
+    assert.equal(t.sounds.filter((name) => name === 'speedup').length, 4);
+    const speeds = [1, 1.1, 1.2, 1.3, 1.4];
+    gaps.forEach((gap, i) =>
+      assert.ok(Math.abs(gap - 300 / speeds[i]) <= 16, `${speeds[i]}배: 실제 ${gap}ms`)
+    );
+    assert.deepEqual(
+      t.pitches.slice(0, 5),
+      speeds.map((s) => 1 + (s - 1) / 2),
+      '빨라질수록 소리가 높아짐(2배 빠르면 1.5배 높게)'
+    );
+    assert.equal(t.pitches.at(-1), 1, '게임오버 때는 원래 높이');
+    assert.deepEqual(
+      t.hudLog.map((s) => s.display),
+      [6, 7, 8, 9, 10, 10]
+    );
+  });
+
+  test('빨라질 때 그 배속을 감당 못 하는 게임은 졸업 배지와 함께 빠지고, 다 빠지기 전 배속에서 멈춘다', async () => {
+    let wins = 0;
+    const make = (id, word, speedCap) => ({
+      id,
+      word,
+      type: 'tap',
+      speedCap,
+      start(ctx) {
+        wins += 1;
+        ctx.after(10, () => (wins <= 6 ? ctx.win() : ctx.lose()));
+      }
+    });
+    const t = setup([make('slow', '느려!', 1.1), make('fast', '빨라!', 1.2)]);
+    const badges = collectBadges(t);
+    const result = await drive(
+      t.runner.run({
+        gameIds: ['slow', 'fast'],
+        lives: 1,
+        levelEvery: 7,
+        speedEvery: 1,
+        startLevel: 6,
+        seed: 3
+      }),
+      t.scheduler
+    );
+    assert.deepEqual(badges, ['빨라진다! 속도 7', '빨라진다! 속도 8 / 느려! 졸업 / 최고 속도!']);
+    assert.equal(result.speed, 1.2);
+    assert.ok(result.top);
+    const after = result.history.slice(2).map((h) => h.id);
+    assert.ok(
+      after.every((id) => id === 'fast'),
+      `졸업 뒤: ${after}`
+    );
   });
 });

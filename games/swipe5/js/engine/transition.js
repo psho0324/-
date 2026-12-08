@@ -50,7 +50,10 @@ export function createFeed({ feed, scheduler = defaultScheduler() }) {
     return node;
   }
 
-  /** 다음 카드를 화면 아래에 만들어 둡니다. 지시 단어·힌트는 처음부터 보입니다. */
+  /**
+   * 다음 카드를 화면 아래에 만들어 둡니다. 지시 단어·힌트는 처음부터 보입니다.
+   * badge: 지시 단어 위 알림(글 하나 또는 여러 줄 배열, 예: ['빨라진다! 속도 8', '부어! 졸업'])
+   */
   function mountCard(game, { badge = '' } = {}) {
     const card = doc.createElement('section');
     card.className = 'card is-below';
@@ -58,7 +61,7 @@ export function createFeed({ feed, scheduler = defaultScheduler() }) {
     card.dataset.type = game.type;
     const stage = make('div', 'card__stage', card);
     const cue = make('div', 'card__cue', card);
-    if (badge) make('p', 'cue__badge', cue, badge);
+    for (const line of [badge].flat().filter(Boolean)) make('p', 'cue__badge', cue, line);
     make('p', 'cue__word', cue, game.word);
     if (game.hint) make('p', 'cue__hint', cue, game.hint);
     const result = make('div', 'card__result', card);

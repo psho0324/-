@@ -8,6 +8,7 @@ import { createRegistry, GAME_TYPES } from './engine/registry.js';
 import { overMessage } from './engine/result.js';
 import { createRunner } from './engine/runner.js';
 import { createSound } from './engine/sound.js';
+import { stepsOf } from './engine/speed.js';
 import { createStore } from './engine/storage.js';
 import { createFeed, showScreen } from './engine/transition.js';
 import games from './games/index.js';
@@ -40,18 +41,19 @@ const hudEls = {
   levelBox: $('[data-level-box]'),
   timer: $('[data-timer]')
 };
-let shownLevel = 1;
+// 화면의 "속도" 숫자: 1~6단계, 그 뒤로는 빨라질 때마다 7, 8, 9… 더 못 빨라지면 MAX
+let shownSpeed = 1;
 const hud = {
-  update({ lives, maxLives, score, level }) {
+  update({ lives, maxLives, score, display, top }) {
     hudEls.lives.textContent = '♥'.repeat(lives) + '♡'.repeat(Math.max(0, maxLives - lives));
     hudEls.lives.setAttribute('aria-label', `목숨 ${lives}개`);
     hudEls.score.textContent = String(score);
-    hudEls.level.textContent = level >= MAX_LEVEL ? 'MAX' : String(level);
-    if (level !== shownLevel) {
+    hudEls.level.textContent = top ? 'MAX' : String(display);
+    if (display !== shownSpeed) {
       hudEls.levelBox.classList.remove('is-up');
       void hudEls.levelBox.offsetWidth;
       hudEls.levelBox.classList.add('is-up');
-      shownLevel = level;
+      shownSpeed = display;
     }
   },
   timer(ratio) {
@@ -110,14 +112,18 @@ async function start(mode) {
   const practice = mode.kind === 'practice';
   const config = practice ? MODES.practice : MODES.endless;
   $('[data-mode-label]').textContent = practice ? `개별 · ${registry.get(mode.gameId).word}` : '';
-  shownLevel = mode.startLevel ?? 1;
+  const startSpeedSteps = mode.startSpeedSteps ?? 0;
+  shownSpeed = startSpeedSteps > 0 ? MAX_LEVEL + startSpeedSteps : (mode.startLevel ?? 1);
   showPause(false);
   showScreen(app, 'play');
   const result = await runner.run({
     gameIds: practice ? [mode.gameId] : registry.ids(),
     lives: config.lives,
     levelEvery: config.levelEvery,
+    speedEvery: config.speedEvery,
+    minPool: config.minPool,
     startLevel: mode.startLevel ?? 1,
+    startSpeedSteps,
     seed: mode.seed
   });
   if (!result.aborted) {
@@ -149,6 +155,9 @@ function showOver(mode, result) {
   $('[data-final-score]').textContent = String(result.score);
   $('[data-over-message]').textContent = overMessage(result.score, previous);
   $('[data-over-message]').classList.toggle('is-record', result.score > previous);
+  // 이번 판에서 닿은 최고 속도(속도는 내려가지 않으므로 끝났을 때 속도가 최고)
+  $('[data-over-speed]').textContent =
+    `최고 속도 ${result.display}` + (result.speedSteps > 0 ? ` · ${result.speed}배` : '');
   $('[data-over-practice]').hidden = !practice;
   const history = $('[data-history]');
   history.replaceChildren();
@@ -269,6 +278,9 @@ if (TEST_MODE) {
     get level() {
       return runner.debug.level;
     },
+    get speed() {
+      return runner.debug.speed;
+    },
     get duration() {
       return runner.debug.duration;
     },
@@ -293,9 +305,11 @@ applySettings(store.getSettings());
 const direct = params.get('game');
 if (direct && registry.has(direct)) {
   // ?game=cut&level=3&seed=7 : 그 게임을 개별 게임으로 바로 시작(개발·휴대폰 확인용)
+  // &speed=1.5 를 붙이면 6단계·1.5배에서 시작(그 게임의 최고 배속과 상관없이 확인용)
   const level = Math.min(MAX_LEVEL, Math.max(1, Number(params.get('level')) || 1));
   const seed = params.has('seed') ? Number(params.get('seed')) : undefined;
-  start({ kind: 'practice', gameId: direct, startLevel: level, seed });
+  const startSpeedSteps = params.has('speed') ? stepsOf(params.get('speed')) : 0;
+  start({ kind: 'practice', gameId: direct, startLevel: level, startSpeedSteps, seed });
 } else {
   go('home');
 }

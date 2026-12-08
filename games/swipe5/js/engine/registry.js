@@ -1,6 +1,8 @@
 // 미니게임 등록·형식 검사
 // 미니게임 파일이 약속한 모양을 지켰는지 확인하고, 빠진 값은 기본값으로 채웁니다.
 
+import { MAX_SPEED } from './speed.js';
+
 /** 개별 게임 목록에서 묶는 조작 종류 */
 export const GAME_TYPES = Object.freeze({
   tap: '탭',
@@ -15,7 +17,10 @@ export const GAME_DEFAULTS = Object.freeze({
   hint: '',
   time: Object.freeze({ base: 3000, min: 2000 }),
   timeoutResult: 'lose',
-  styles: ''
+  styles: '',
+  // 사람이 풀 수 있는 최고 배속. 도전에서 배속이 이보다 높아지면 이 게임은 빠지고("졸업"),
+  // 개별 게임에서는 이 배속에서 더 빨라지지 않습니다. 정하는 방법은 README "최고 배속" 참고.
+  speedCap: MAX_SPEED
 });
 
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -58,6 +63,11 @@ export function validateGame(game) {
     errors.push(`${name}: timeoutResult는 'win' 또는 'lose'여야 합니다.`);
   if (game.styles !== undefined && typeof game.styles !== 'string')
     errors.push(`${name}: styles는 CSS 문자열이어야 합니다.`);
+  if (
+    game.speedCap !== undefined &&
+    !(Number.isFinite(game.speedCap) && game.speedCap >= 1 && game.speedCap <= MAX_SPEED)
+  )
+    errors.push(`${name}: speedCap(최고 배속)은 1 ~ ${MAX_SPEED} 사이 숫자여야 합니다.`);
   return errors;
 }
 

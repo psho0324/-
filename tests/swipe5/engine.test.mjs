@@ -22,10 +22,18 @@ import {
 } from '../../games/swipe5/js/engine/registry.js';
 import { overMessage, shareText } from '../../games/swipe5/js/engine/result.js';
 import { createSound, SOUNDS } from '../../games/swipe5/js/engine/sound.js';
+import {
+  MAX_SPEED,
+  scaledScheduler,
+  SPEED,
+  speedOf,
+  stepsOf
+} from '../../games/swipe5/js/engine/speed.js';
 import { createStore, DEFAULT_SETTINGS } from '../../games/swipe5/js/engine/storage.js';
 import { createCountdown } from '../../games/swipe5/js/engine/timer.js';
 import { inGamut, oklchToHex, sameHue } from '../../games/swipe5/js/lib/color.js';
 import { colorDistance } from './helpers/color-vision.mjs';
+import { createFakeScheduler } from './helpers/fake-scheduler.mjs';
 
 const okGame = (extra = {}) => ({ id: 'ok', word: '해!', type: 'tap', start() {}, ...extra });
 
@@ -68,6 +76,8 @@ describe('미니게임 등록', () => {
     const game = normalizeGame(okGame());
     assert.equal(game.timeoutResult, 'lose');
     assert.deepEqual(game.time, { base: 3000, min: 2000 });
+    assert.equal(game.speedCap, MAX_SPEED, '최고 배속을 정하지 않으면 엔진 최대 배속');
+    assert.equal(normalizeGame(okGame({ speedCap: 1.4 })).speedCap, 1.4);
     assert.equal(Object.isFrozen(game), true);
   });
 
@@ -83,7 +93,10 @@ describe('미니게임 등록', () => {
       [{ time: { base: 2000, min: 700 } }, 'time'],
       [{ time: { base: 2000, min: 2500 } }, 'time'],
       [{ timeoutResult: 'draw' }, 'timeoutResult'],
-      [{ styles: 3 }, 'styles']
+      [{ styles: 3 }, 'styles'],
+      [{ speedCap: 0.9 }, 'speedCap'],
+      [{ speedCap: 3 }, 'speedCap'],
+      [{ speedCap: '1.2' }, 'speedCap']
     ];
     for (const [extra, word] of cases) {
       const errors = validateGame(okGame(extra));
@@ -189,6 +202,152 @@ describe('진행(목숨·점수·단계)', () => {
   });
 });
 
+describe('진행: 배속(최고 단계 뒤에도 계속 빨라지기)', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+
+  test('최고 단계에 닿은 뒤 speedEvery판마다 0.1배씩, 화면 속도 숫자는 단계 + 배속 칸 수', () => {
+    const progress = createProgress(ids, {
+      random: createSeededRandom(1),
+      levelEvery: 2,
+      speedEvery: 3,
+      lives: 99
+    });
+    assert.deepEqual(
+      (({ speed, speedSteps, display, top }) => ({ speed, speedSteps, display, top }))(
+        progress.snapshot()
+      ),
+      { speed: 1, speedSteps: 0, display: 1, top: false }
+    );
+    const ups = [];
+    for (let i = 0; i < 20; i += 1) {
+      progress.nextGameId();
+      const { speedUp, levelUp } = progress.record('win');
+      assert.ok(!(speedUp && levelUp), '단계와 배속이 한 번에 같이 오르지 않음');
+      if (speedUp) ups.push([progress.snapshot().round, progress.snapshot().speed]);
+    }
+    // 2·4·6·8·10판 뒤 단계가 올라 10판 뒤 6단계 → 그 뒤 3판마다
+    assert.deepEqual(ups, [
+      [13, 1.1],
+      [16, 1.2],
+      [19, 1.3]
+    ]);
+    const s = progress.snapshot();
+    assert.equal(s.level, MAX_LEVEL);
+    assert.equal(s.speedSteps, 3);
+    assert.equal(s.display, MAX_LEVEL + 3);
+    assert.equal(s.top, false);
+  });
+
+  test('빨라질 때 그 배속을 감당 못 하는 게임은 졸업(빠짐), 남은 게임이 minPool보다 적어지면 그 배속에서 멈춤', () => {
+    const progress = createProgress(ids, {
+      random: createSeededRandom(4),
+      startLevel: MAX_LEVEL,
+      speedEvery: 1,
+      minPool: 3,
+      speedCaps: { a: 1.1, b: 1.2, c: 1.5, d: 2.5, e: 2.5 },
+      lives: 999
+    });
+    const events = [];
+    const played = new Map(); // 배속 → 나온 게임들
+    for (let i = 0; i < 80; i += 1) {
+      const id = progress.nextGameId();
+      const { speed } = progress.snapshot();
+      if (!played.has(speed)) played.set(speed, new Set());
+      played.get(speed).add(id);
+      const r = progress.record('win');
+      if (r.speedUp || r.graduated.length > 0 || r.top)
+        events.push([progress.snapshot().speed, r.graduated, r.top]);
+    }
+    assert.deepEqual(events, [
+      [1.1, [], false],
+      [1.2, ['a'], false],
+      [1.3, ['b'], false],
+      [1.4, [], false],
+      [1.5, [], true] // 1.6배가 되면 c가 빠져 2개만 남으므로 1.5배에서 멈춤
+    ]);
+    assert.equal(progress.snapshot().top, true);
+    assert.equal(progress.snapshot().pool, 3);
+    for (const [speed, seen] of played) {
+      if (speed >= 1.2) assert.ok(!seen.has('a'), `${speed}배에 a`);
+      if (speed >= 1.3) assert.ok(!seen.has('b'), `${speed}배에 b`);
+    }
+    assert.deepEqual([...played.get(1.5)].sort(), ['c', 'd', 'e']);
+  });
+
+  test('게임 하나(개별 게임)는 자기 최고 배속까지 빨라지고 거기 머문다', () => {
+    const progress = createProgress(['a'], {
+      random: createSeededRandom(1),
+      startLevel: MAX_LEVEL,
+      speedEvery: 1,
+      speedCaps: { a: 1.2 },
+      lives: 99
+    });
+    const speeds = [];
+    for (let i = 0; i < 6; i += 1) {
+      assert.equal(progress.nextGameId(), 'a');
+      speeds.push(progress.snapshot().speed);
+      progress.record('win');
+    }
+    assert.deepEqual(speeds, [1, 1.1, 1.2, 1.2, 1.2, 1.2]);
+    assert.equal(progress.snapshot().top, true);
+  });
+
+  test('최고 배속이 1배인 게임은 최고 단계에 닿는 순간 최고 속도', () => {
+    const progress = createProgress(['a'], {
+      random: createSeededRandom(1),
+      levelEvery: 1,
+      speedCaps: { a: 1 },
+      lives: 99
+    });
+    let topAt = null;
+    for (let i = 0; i < 9; i += 1) {
+      progress.nextGameId();
+      if (progress.record('win').top) topAt = progress.snapshot().round;
+    }
+    assert.equal(topAt, MAX_LEVEL - 1);
+    assert.equal(progress.snapshot().speed, 1);
+  });
+
+  test('확인용 시작 배속(?speed=)은 최고 단계에서 그 배속으로 시작(최고 배속과 상관없이)', () => {
+    const progress = createProgress(['a'], { startSpeedSteps: 3, speedCaps: { a: 1.1 } });
+    assert.equal(progress.snapshot().level, MAX_LEVEL);
+    assert.equal(progress.snapshot().speed, 1.3);
+    assert.equal(progress.snapshot().display, MAX_LEVEL + 3);
+  });
+});
+
+describe('배속', () => {
+  test('한 칸에 0.1배, 최대 2.5배', () => {
+    assert.equal(SPEED.step, 0.1);
+    assert.equal(speedOf(0), 1);
+    assert.equal(speedOf(3), 1.3);
+    assert.equal(stepsOf(1.3), 3);
+    assert.equal(stepsOf(0.5), 0);
+    assert.equal(MAX_SPEED, 2.5);
+    assert.equal(stepsOf(9), SPEED.maxSteps);
+  });
+
+  test('배속 시계: 게임 시간이 speed배로 흐르고, 타이머는 그만큼 빨리 울린다', () => {
+    const base = createFakeScheduler();
+    base.advance(96);
+    assert.equal(scaledScheduler(base, 1), base, '1배는 그대로');
+    const clock = scaledScheduler(base, 1.5);
+    const start = clock.now();
+    const fired = [];
+    clock.setTimeout(() => fired.push(['after', base.now()]), 300);
+    const every = clock.setInterval(() => fired.push(['every', base.now()]), 240);
+    base.advance(320);
+    clock.clearInterval(every);
+    assert.equal(clock.now() - start, 480, '실제 320ms = 게임 시간 480ms');
+    // 가짜 시계는 16ms씩 움직이므로 200ms 뒤(296) 타이머는 그다음 칸(304)에 울립니다.
+    assert.deepEqual(fired, [
+      ['every', 96 + 160],
+      ['after', 96 + 208],
+      ['every', 96 + 320]
+    ]);
+  });
+});
+
 describe('모드', () => {
   test('도전은 목숨 3개, 개별 게임(예전 이름 연습)은 세 판마다 어려워진다', () => {
     assert.equal(MODES.endless.lives, 3);
@@ -196,6 +355,17 @@ describe('모드', () => {
     assert.equal(MODES.practice.label, '개별 게임');
     assert.equal(MODES.practice.lives, 3);
     assert.equal(MODES.practice.levelEvery, 3);
+  });
+
+  test('도전: 5판마다 단계, 6단계 뒤 5판마다 0.1배, 남은 게임이 8개면 더 빨라지지 않음', () => {
+    assert.equal(MODES.endless.levelEvery, 5);
+    assert.equal(MODES.endless.speedEvery, 5);
+    assert.equal(MODES.endless.minPool, 8);
+  });
+
+  test('개별 게임: 6단계 뒤 3판마다 0.1배, 그 게임의 최고 배속에서 머묾', () => {
+    assert.equal(MODES.practice.speedEvery, 3);
+    assert.equal(MODES.practice.minPool, 1);
   });
 
   test('날짜 씨앗', () => {
@@ -336,6 +506,40 @@ describe('효과음', () => {
     sound.enabled = false;
     sound.play('lose');
     assert.equal(started.length, SOUNDS.win.length);
+  });
+
+  test('빨라지면 소리도 높아진다(pitch), 빨라진다 소리가 있다', () => {
+    const freqs = [];
+    class PitchAudio {
+      constructor() {
+        this.state = 'running';
+        this.currentTime = 0;
+        this.destination = {};
+      }
+      resume() {
+        return Promise.resolve();
+      }
+      createOscillator() {
+        const param = { setValueAtTime: (v) => freqs.push(v), exponentialRampToValueAtTime() {} };
+        return { frequency: param, connect() {}, start() {}, stop() {} };
+      }
+      createGain() {
+        return {
+          gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          connect() {}
+        };
+      }
+    }
+    const sound = createSound({ AudioContextClass: PitchAudio });
+    sound.unlock();
+    assert.equal(sound.pitch, 1);
+    sound.play('tap');
+    sound.pitch = 1.5;
+    sound.play('tap');
+    assert.deepEqual(freqs, [SOUNDS.tap[0].freq, SOUNDS.tap[0].freq * 1.5]);
+    sound.pitch = 0;
+    assert.equal(sound.pitch, 1, '잘못된 값은 1배');
+    assert.ok(SOUNDS.speedup.length >= 2);
   });
 
   test('앱을 나갔다 와서 소리가 끊겨도(아이폰 interrupted·다른 브라우저 suspended) 다시 켜진다', () => {

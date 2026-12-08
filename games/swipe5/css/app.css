@@ -499,6 +499,8 @@ button {
 
 .cue__badge {
   margin: 0 0 10px;
+  max-width: 86%;
+  text-align: center;
   padding: 6px 14px;
   border-radius: 999px;
   background: var(--accent);
@@ -506,6 +508,15 @@ button {
   font-size: 16px;
   font-weight: 900;
   animation: app-pop 500ms ease;
+}
+
+/* 알림이 여러 줄이면(빨라짐·졸업·최고 속도) 뒤 줄은 조금 작게 */
+.cue__badge + .cue__badge {
+  margin-top: -4px;
+  padding: 4px 12px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 14px;
 }
 
 .cue__word {
@@ -669,6 +680,13 @@ button {
 .over__message.is-record {
   color: var(--accent);
   animation: app-pop 600ms ease;
+}
+
+.over__speed {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 800;
 }
 
 .over__history {

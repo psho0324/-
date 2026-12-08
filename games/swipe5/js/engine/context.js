@@ -47,7 +47,8 @@ export function ensureGameStyles(game, doc) {
  * @param {{ play(name: string): unknown }} [o.sound]
  * @param {{ vibrate(name: string): unknown }} [o.haptics]
  * @param {() => number} [o.random]
- * @param {object} [o.scheduler]
+ * @param {object} [o.scheduler] 배속이면 speed.js의 scaledScheduler(게임 시간이 speed배로 흐름)
+ * @param {number} [o.speed] 배속(1 = 보통). 게임 코드는 몰라도 되고 ctx.speed로 읽을 수만 있음
  * @param {(error: unknown) => void} [o.onError]
  */
 export function createGameContext({
@@ -61,6 +62,7 @@ export function createGameContext({
   haptics,
   random = Math.random,
   scheduler = defaultScheduler(),
+  speed = 1,
   onError = (error) => console.error(error)
 }) {
   const doc = container.ownerDocument;
@@ -141,7 +143,8 @@ export function createGameContext({
     rafId = null;
     if (!active()) return;
     const now = scheduler.now();
-    const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+    // 화면이 잠깐 멈춰도 한 번에 너무 멀리 움직이지 않게(배속이면 그만큼 넉넉히)
+    const dt = Math.min(0.05 * speed, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
     for (const entry of [...frames]) if (!entry.cancelled && active()) run(entry.fn, dt);
     if (active() && frames.some((entry) => !entry.cancelled))
@@ -154,7 +157,7 @@ export function createGameContext({
     rafId = scheduler.requestAnimationFrame(loop);
   }
 
-  /** 화면이 갱신될 때마다 fn(dt). dt는 지난 갱신 뒤 흐른 초(최대 0.05) */
+  /** 화면이 갱신될 때마다 fn(dt). dt는 지난 갱신 뒤 흐른 게임 시간 초(최대 0.05×배속) */
   function frame(fn) {
     const entry = { fn, cancelled: false };
     frames.push(entry);
@@ -481,6 +484,8 @@ export function createGameContext({
     level,
     maxLevel,
     duration,
+    /** 배속(1 = 보통). 시간은 엔진이 알아서 빠르게 흘리므로 게임은 보통 읽을 필요가 없음 */
+    speed,
     /** 0(쉬움) ~ 1(어려움) */
     difficulty: t,
     /** 단계에 맞춘 값: 1단계는 easy, 최고 단계는 hard, 그 사이는 비례 */

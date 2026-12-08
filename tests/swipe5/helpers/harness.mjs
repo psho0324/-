@@ -6,16 +6,19 @@ import { gameDuration } from '../../../games/swipe5/js/engine/difficulty.js';
 import { createJudge } from '../../../games/swipe5/js/engine/judge.js';
 import { createSeededRandom } from '../../../games/swipe5/js/engine/random.js';
 import { normalizeGame } from '../../../games/swipe5/js/engine/registry.js';
+import { scaledScheduler } from '../../../games/swipe5/js/engine/speed.js';
 import { countAllListeners, createFakeDocument, pointer } from './fake-dom.mjs';
 import { createFakeScheduler } from './fake-scheduler.mjs';
 
-export function setupGame(rawGame, { level = 1, seed = 1, size, cssVars } = {}) {
+// speed: 배속(엔진처럼 게임 시계를 speed배로). advance(ms)·until은 실제(손가락) 시간입니다.
+export function setupGame(rawGame, { level = 1, seed = 1, size, cssVars, speed = 1 } = {}) {
   const game = normalizeGame(rawGame);
   const doc = createFakeDocument({ cssVars }); // cssVars: ctx.color('--x')가 읽을 화면 색 변수
   if (size) doc.stageRect = size;
   const container = doc.createElement('div');
   doc.body.append(container);
   const scheduler = createFakeScheduler();
+  const clock = scaledScheduler(scheduler, speed); // 게임이 쓰는 시계
   const judge = createJudge({ timeoutResult: game.timeoutResult });
   const errors = [];
   const sounds = [];
@@ -29,7 +32,8 @@ export function setupGame(rawGame, { level = 1, seed = 1, size, cssVars } = {}) 
     sound: { play: (name) => sounds.push(name) },
     haptics: { vibrate() {} },
     random: createSeededRandom(seed),
-    scheduler,
+    scheduler: clock,
+    speed,
     onError: (error) => errors.push(error)
   });
   const cleanup = game.start(session.ctx);
@@ -46,9 +50,10 @@ export function setupGame(rawGame, { level = 1, seed = 1, size, cssVars } = {}) 
     errors,
     sounds,
     duration,
+    speed,
     go() {
       session.go();
-      scheduler.setTimeout(() => session.timeout(), duration);
+      clock.setTimeout(() => session.timeout(), duration);
     },
     advance: (ms) => scheduler.advance(ms),
     /** 조건이 참이 될 때까지 16ms씩 진행. 걸린 시간(ms) */

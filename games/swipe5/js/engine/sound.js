@@ -28,6 +28,12 @@ export const SOUNDS = Object.freeze({
     { freq: 784, at: 0.07, dur: 0.07, type: 'square', gain: 0.08 },
     { freq: 1047, at: 0.14, dur: 0.16, type: 'square', gain: 0.08 }
   ],
+  // 6단계 뒤 배속이 오를 때: 짧게 올라가는 두 음 + 미끄러지는 소리
+  speedup: [
+    { freq: 660, at: 0, dur: 0.06, type: 'square', gain: 0.08 },
+    { freq: 990, at: 0.06, dur: 0.06, type: 'square', gain: 0.08 },
+    { freq: 800, to: 1800, at: 0.12, dur: 0.14, type: 'sawtooth', gain: 0.05 }
+  ],
   gameover: [
     { freq: 392, at: 0, dur: 0.16, type: 'triangle', gain: 0.18 },
     { freq: 311, at: 0.16, dur: 0.16, type: 'triangle', gain: 0.18 },
@@ -46,6 +52,7 @@ export function createSound({
 } = {}) {
   let audio = null;
   let enabled = true;
+  let pitch = 1; // 배속이 오르면 모든 소리를 그만큼 높게(runner가 정함)
 
   /** 소리 켜기. 탭할 때마다 불러도 됩니다(이미 켜져 있으면 아무 일도 안 함). */
   function unlock() {
@@ -74,8 +81,8 @@ export function createSound({
         const start = t0 + (note.at ?? 0);
         const end = start + note.dur;
         osc.type = note.type ?? 'sine';
-        osc.frequency.setValueAtTime(note.freq, start);
-        if (note.to) osc.frequency.exponentialRampToValueAtTime(note.to, end);
+        osc.frequency.setValueAtTime(note.freq * pitch, start);
+        if (note.to) osc.frequency.exponentialRampToValueAtTime(note.to * pitch, end);
         gain.gain.setValueAtTime(0.0001, start);
         gain.gain.exponentialRampToValueAtTime(note.gain ?? 0.15, start + 0.008);
         gain.gain.exponentialRampToValueAtTime(0.0001, end);
@@ -98,6 +105,14 @@ export function createSound({
     },
     set enabled(value) {
       enabled = Boolean(value);
+    },
+    /** 소리 높이 배수(1 = 원래). 잘못된 값은 1 */
+    get pitch() {
+      return pitch;
+    },
+    set pitch(value) {
+      const n = Number(value);
+      pitch = Number.isFinite(n) && n > 0 ? n : 1;
     }
   };
 }
