@@ -13,7 +13,7 @@ export default {
   id: 'example', // 영문 소문자·숫자·하이픈
   word: '눌러!', // 6자 이하 지시 단어
   hint: '초록 버튼을 누르세요', // 24자 이하 한 줄 힌트
-  type: 'tap', // tap | press | drag | swipe (연습 목록 묶음)
+  type: 'tap', // tap | press | drag | swipe (개별 게임 목록 묶음)
   time: { base: 3000, min: 2000 }, // 1단계 제한 시간 → 최고 단계 제한 시간(ms)
   timeoutResult: 'lose', // 시간이 다 되면 실패(버티기 게임이면 'win')
   styles: `

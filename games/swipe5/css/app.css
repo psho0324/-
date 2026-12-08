@@ -240,7 +240,7 @@ button {
   margin-bottom: 28px;
 }
 
-/* ── 연습·설정 목록(여기만 스크롤) ── */
+/* ── 개별 게임·설정 목록(여기만 스크롤) ── */
 .bar {
   display: flex;
   align-items: center;

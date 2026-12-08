@@ -2,7 +2,7 @@
 // win: 이기는 조작, lose: 지는 조작(+ 기대하는 실패 문구). 게임 안 상태는 ?test 주소의 __swipe5.state()로 읽습니다.
 // t: { page, state(), stage(), run(ms), until(fn, arg), idle(), at(x, y)→화면 좌표, click(x, y), clickEl(선택자),
 //      drag(points), press(), release() }
-// 주의: 연습·도전 모드는 판정 뒤 다음 판으로 넘어가므로, 기다릴 때는 run(긴 시간) 대신 idle()을 씁니다.
+// 주의: 개별 게임·도전 모드는 판정 뒤 다음 판으로 넘어가므로, 기다릴 때는 run(긴 시간) 대신 idle()을 씁니다.
 
 const decided = (t) => t.page.evaluate(() => window.__swipe5.verdict !== null);
 

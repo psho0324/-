@@ -139,8 +139,8 @@ function tools(page) {
 const visible = (page, screen) =>
   page.evaluate((name) => !document.querySelector(`[data-screen="${name}"]`).hidden, screen);
 
-describe('처음 화면·연습 목록', () => {
-  test('오류 없이 열리고 모든 미니게임이 종류별 연습 목록에 있다', async () => {
+describe('처음 화면·개별 게임 목록', () => {
+  test('오류 없이 열리고 모든 미니게임이 종류별 개별 게임 목록에 있다', async () => {
     const { page, problems, close } = await open();
     assert.equal(await visible(page, 'home'), true);
     assert.equal(await page.locator('[data-boot-warning]').count(), 0);
@@ -150,7 +150,12 @@ describe('처음 화면·연습 목록', () => {
       'undefined',
       '?test 없이는 숨김'
     );
+    assert.equal(
+      (await page.textContent('[data-screen="home"] [data-action="practice"]')).trim(),
+      '개별 게임'
+    );
     await page.click('[data-action="practice"]');
+    assert.equal(await page.textContent('[data-screen="practice"] h2'), '개별 게임');
     const words = await page.locator('[data-practice] b').allTextContents();
     assert.deepEqual([...words].sort(), games.map((g) => g.word).sort());
     assert.ok((await page.locator('.list__heading').count()) >= 1);
@@ -316,10 +321,18 @@ describe('도전 모드 한 판', () => {
     await close();
   });
 
-  test('연습 모드: 세 판마다 속도 단계가 오르고, 게임별 최고 기록이 목록에 남는다', async () => {
-    const { page, t, close } = await open('?test');
+  test('개별 게임: 세 판마다 속도 단계가 오르고, 게임별 최고 기록이 목록에 남는다', async () => {
+    // 이름을 바꾸기 전(연습)에 저장된 기록도 그대로 보여야 함
+    const { page, t, close } = await open('?test', {
+      init: () => {
+        if (!localStorage.getItem('swipe5:practice:cut'))
+          localStorage.setItem('swipe5:practice:cut', '2');
+      }
+    });
     await page.click('[data-action="practice"]');
+    assert.equal(await page.textContent('[data-practice="cut"] em'), '최고 2');
     await page.click('[data-practice="pump"]');
+    assert.equal(await page.textContent('[data-mode-label]'), '개별 · 눌러!');
     for (let i = 0; i < 4; i += 1) {
       await t.waitPlay();
       assert.equal(await page.evaluate(() => window.__swipe5.level), i < 3 ? 1 : 2);
@@ -335,6 +348,8 @@ describe('도전 모드 한 판', () => {
       max: 40_000
     });
     assert.equal(await page.textContent('[data-final-score]'), '4');
+    assert.equal(await page.textContent('[data-over-title]'), '개별 게임 · 눌러!');
+    assert.equal((await page.textContent('[data-over-practice]')).trim(), '게임 목록');
     await page.click('[data-over-practice]');
     assert.equal(await page.textContent('[data-practice="pump"] em'), '최고 4');
     await close();

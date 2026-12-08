@@ -1,4 +1,5 @@
-// 화면 연결: 처음·연습·설정·게임·게임오버 화면과 버튼을 엔진에 이어 줍니다.
+// 화면 연결: 처음·개별 게임 목록·설정·게임·게임오버 화면과 버튼을 엔진에 이어 줍니다.
+// 개별 게임은 예전 이름이 "연습"이라 코드 안 이름(practice)과 저장 자리(swipe5:practice:<id>)는 그대로입니다.
 
 import { MAX_LEVEL } from './engine/difficulty.js';
 import { createHaptics } from './engine/haptics.js';
@@ -108,7 +109,7 @@ async function start(mode) {
   sound.unlock();
   const practice = mode.kind === 'practice';
   const config = practice ? MODES.practice : MODES.endless;
-  $('[data-mode-label]').textContent = practice ? `연습 ${registry.get(mode.gameId).word}` : '';
+  $('[data-mode-label]').textContent = practice ? `개별 · ${registry.get(mode.gameId).word}` : '';
   shownLevel = mode.startLevel ?? 1;
   showPause(false);
   showScreen(app, 'play');
@@ -144,7 +145,7 @@ function showOver(mode, result) {
   const previous = practice ? store.getPracticeBest(game.id) : store.getBest();
   if (practice) store.savePracticeBest(game.id, result.score);
   else store.saveBest(result.score);
-  $('[data-over-title]').textContent = practice ? `연습 끝 · ${game.word}` : '게임 오버';
+  $('[data-over-title]').textContent = practice ? `개별 게임 · ${game.word}` : '게임 오버';
   $('[data-final-score]').textContent = String(result.score);
   $('[data-over-message]').textContent = overMessage(result.score, previous);
   $('[data-over-message]').classList.toggle('is-record', result.score > previous);
@@ -217,7 +218,7 @@ const unlock = () => sound.unlock();
 document.addEventListener('pointerdown', unlock, { capture: true });
 document.addEventListener('keydown', unlock, { capture: true });
 
-// 모바일: 확대·길게 누르기 메뉴·텍스트 선택·당겨서 새로고침 막기(연습 목록·설정만 스크롤 허용)
+// 모바일: 확대·길게 누르기 메뉴·텍스트 선택·당겨서 새로고침 막기(게임 목록·설정만 스크롤 허용)
 const stop = (event) => event.preventDefault();
 document.addEventListener('contextmenu', stop);
 document.addEventListener('gesturestart', stop);
@@ -291,7 +292,7 @@ $('[data-vibrate-note]').textContent = haptics.supported ? '' : '(이 기기는 
 applySettings(store.getSettings());
 const direct = params.get('game');
 if (direct && registry.has(direct)) {
-  // ?game=cut&level=3&seed=7 : 그 게임 연습을 바로 시작(개발·휴대폰 확인용)
+  // ?game=cut&level=3&seed=7 : 그 게임을 개별 게임으로 바로 시작(개발·휴대폰 확인용)
   const level = Math.min(MAX_LEVEL, Math.max(1, Number(params.get('level')) || 1));
   const seed = params.has('seed') ? Number(params.get('seed')) : undefined;
   start({ kind: 'practice', gameId: direct, startLevel: level, seed });

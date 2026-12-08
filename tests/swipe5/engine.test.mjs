@@ -190,8 +190,10 @@ describe('진행(목숨·점수·단계)', () => {
 });
 
 describe('모드', () => {
-  test('도전은 목숨 3개, 연습은 세 판마다 어려워진다', () => {
+  test('도전은 목숨 3개, 개별 게임(예전 이름 연습)은 세 판마다 어려워진다', () => {
     assert.equal(MODES.endless.lives, 3);
+    assert.equal(MODES.endless.label, '도전');
+    assert.equal(MODES.practice.label, '개별 게임');
     assert.equal(MODES.practice.lives, 3);
     assert.equal(MODES.practice.levelEvery, 3);
   });
@@ -222,10 +224,14 @@ describe('기기 저장', () => {
     assert.equal(createStore(storage).getBest(), 5, '다시 열어도 남아 있음');
   });
 
-  test('연습 기록은 게임마다 따로', () => {
-    const store = createStore(memoryStorage());
+  test('개별 게임 기록은 게임마다 따로, 예전 연습 기록 자리를 그대로 쓴다', () => {
+    const storage = memoryStorage();
+    storage.setItem('swipe5:practice:pump', '7'); // 이름을 바꾸기 전에 저장된 기록
+    const store = createStore(storage);
+    assert.equal(store.getPracticeBest('pump'), 7, '예전 기록이 남아 있음');
     store.savePracticeBest('cut', 4);
     assert.equal(store.getPracticeBest('cut'), 4);
+    assert.equal(storage.map.get('swipe5:practice:cut'), '4');
     assert.equal(store.getPracticeBest('pour'), 0);
   });
 

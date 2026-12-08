@@ -12,9 +12,9 @@ export const MODES = Object.freeze({
   }),
   practice: Object.freeze({
     id: 'practice',
-    label: '연습',
+    label: '개별 게임', // 예전 이름 "연습". id·저장 자리는 그대로(기록 보존)
     lives: 3,
-    levelEvery: 3 // 연습은 세 판마다 어려워짐
+    levelEvery: 3 // 개별 게임은 세 판마다 어려워짐
   })
   // daily: { id: 'daily', label: '오늘의 도전', lives: 3, levelEvery: 7 } + seed: dateSeed(오늘)
   //   → 같은 씨앗이면 모두 같은 순서·같은 문제가 나옵니다. 하루 한 번 제한은 storage에 날짜 기록.
