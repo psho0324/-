@@ -31,8 +31,9 @@ describe('도망쳐!', () => {
 
   // 사람처럼 별 쫓기: 캐릭터는 초당 speed px까지만, 새 별이 보이고 0.2초 뒤에야 방향을 틀고,
   // 잔상이 90px 안에 들어오면 잔상 반대쪽으로 비켜 감
-  function chaseStars(level, seed, speed = 450) {
-    const h = setupGame(shadow, { level, seed });
+  // clock: 배속(게임 시간이 빨리 흐름). 사람의 반응·움직임은 실제 시간 그대로
+  function chaseStars(level, seed, speed = 450, clock = 1) {
+    const h = setupGame(shadow, { level, seed, speed: clock });
     h.go();
     const { scale } = h.state();
     let finger = { x: 180, y: 300 };

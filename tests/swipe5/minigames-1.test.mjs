@@ -217,32 +217,33 @@ describe('피해!', () => {
 
   // 사람처럼 피하기: 0.1초마다 보이는 공의 길을 보고, 그 자리까지 가는 동안(0.9초 앞까지) 맞지 않는
   // 가장 가까운 곳을 고름. 캐릭터는 초당 650px까지만 움직이고, 판정보다 6px 넉넉히 피함
+  // 시간은 모두 사람 기준(실제 시간). 배속이면 공이 실제로 speed배 빨리 떨어짐
   const CAP = 650;
-  function safeTo(player, balls, x) {
+  function safeTo(player, balls, x, speed) {
     let px = player.x;
     const moving = balls.map((b) => ({ ...b }));
     for (let t = 0; t < 0.9; t += 0.016) {
       px += Math.max(-CAP * 0.016, Math.min(CAP * 0.016, x - px));
       for (const b of moving) {
-        b.y += b.vy * 0.016;
+        b.y += b.vy * speed * 0.016;
         if (Math.hypot(b.x - px, b.y - player.y) < b.r + player.r + 3) return false;
       }
     }
     return true;
   }
 
-  function humanDodge(level, seed) {
-    const h = setupGame(dodge, { level, seed });
+  function humanDodge(level, seed, speed = 1) {
+    const h = setupGame(dodge, { level, seed, speed });
     h.go();
     let finger = 180;
     let target = null;
     h.down(finger, 400);
     for (let t = 0; t < h.duration + 100 && !h.judge.done; t += 16) {
       const { player, balls, width } = h.state();
-      if (t % 96 === 0 && !safeTo(player, balls, player.x)) {
+      if (t % 96 === 0 && !safeTo(player, balls, player.x, speed)) {
         const options = [];
         for (let x = player.r; x <= width - player.r; x += 6)
-          if (safeTo(player, balls, x)) options.push(x);
+          if (safeTo(player, balls, x, speed)) options.push(x);
         const near = (a, b) => (Math.abs(b - player.x) < Math.abs(a - player.x) ? b : a);
         target = options.length > 0 ? options.reduce(near) : null;
       }
