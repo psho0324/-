@@ -812,4 +812,31 @@ const t3 = (input, exp, opts, now) => {
   t3('밤 1시 영화', { start: '2026-12-06T01:00', notice: undefined }, {}, new Date(2026, 11, 6, 0, 30));
   t3('오늘 밤 1시 영화', { start: '2026-12-06T01:00', warning: undefined }, {}, new Date(2026, 11, 6, 0, 30));
 }
+// ---- 3. 한 글자 요일(2026-12-12 결정): 맨 앞에 쓴 "금"·"수"는 시각이 함께 있을 때 그 요일로 읽고 미리보기에서 알림.
+//      시각이 없으면 "금 시세 확인"·"일 늦잠"처럼 제목일 수 있어 지금처럼 날짜 없는 할 일. 기준 12/8(화) 10:00
+{
+  const TUE = new Date(2026, 11, 8, 10, 0);
+  const READ = (one) => `“${one}”${'금일월목'.includes(one) ? '은' : '는'} ${one}요일로 읽었어요.`;
+  for (const weekStart of [0, 1]) {
+    const o = { weekStart };
+    t3('금 15:00-17:00 리뷰', { kind: 'event', title: '리뷰', date: '2026-12-11', start: '2026-12-11T15:00', end: '2026-12-11T17:00', notice: READ('금') }, o, TUE);
+    t3('수 10시 회의', { kind: 'event', title: '회의', start: '2026-12-09T10:00', notice: READ('수') }, o, TUE);
+    t3('일 9시 교회', { kind: 'event', title: '교회', start: '2026-12-13T09:00', notice: READ('일') }, o, TUE);
+    t3('토 10시~12시 테니스', { kind: 'event', title: '테니스', start: '2026-12-12T10:00', end: '2026-12-12T12:00' }, o, TUE);
+    t3('월 오후 2시 면접 1시간', { kind: 'event', title: '면접', start: '2026-12-14T14:00', end: '2026-12-14T15:00' }, o, TUE);
+    t3('목 3시 시세 확인', { kind: 'event', title: '시세 확인', start: '2026-12-10T15:00' }, o, TUE);
+    // 오늘 요일이면 "화요일"과 같이 오늘
+    t3('화 11시 회의', { kind: 'event', title: '회의', start: '2026-12-08T11:00', notice: READ('화') }, o, TUE);
+    // "일정:" 말머리 뒤 첫 낱말도 같음
+    t3('일정: 금 3시 리뷰', { kind: 'event', title: '리뷰', start: '2026-12-11T15:00' }, o, TUE);
+    // 시각이 없으면 지금처럼 제목(날짜 없는 할 일, 안내 없음)
+    for (const s of ['토 브런치', '일 늦잠', '월 회의', '금 시세 확인']) t3(s, { kind: 'todo', title: s, date: null, notice: undefined }, o, TUE);
+    // 맨 앞이 아니면 요일로 읽지 않음(시각만 읽고 오늘)
+    t3('회의 금 15:00', { kind: 'event', title: '회의 금', start: '2026-12-08T15:00', notice: undefined }, o, TUE);
+    t3('3시 금 리뷰', { kind: 'event', title: '금 리뷰', start: '2026-12-08T15:00', notice: undefined }, o, TUE);
+    // 붙여 쓴 요일(월수금)·요일 범위는 지금 규칙 그대로
+    t3('금요일 15:00 리뷰', { start: '2026-12-11T15:00', notice: undefined }, o, TUE);
+  }
+  w2('월수금 9시 헬스', '“월수금”은 날짜로', { repeat: 'none' });
+}
 console.log(`\n${n} passed`);

@@ -134,6 +134,9 @@
     // 말머리: "할 일:" / "일정:"
     let m = take(/^\s*(할\s*일|일정)\s*[:：]\s*/);
     if (m) force = m[1].startsWith('할') ? 'todo' : 'event';
+    // 맨 앞(말머리 뒤)에 한 글자로 떼어 쓴 요일: "금 15:00 리뷰". 시각이 있을 때만 날짜로 읽습니다(아래 날짜 읽기 직전).
+    const leadDow = (rest.match(/^\s*([일월화수목금토])(?=\s)/) || [])[1] || null;
+    let leadRead = null;
 
     // #카테고리
     m = rest.match(/(^|\s)#(\S+)/);
@@ -555,6 +558,13 @@
     let fromOnly = false; // "내일부터 휴가"처럼 끝 날짜 없이 "부터"만 있음
     let until = null;    // 반복 종료일
     let rangeEnd = null; // 반복 없는 여러 날 일정의 마지막 날
+    // 한 글자 요일은 시각이 함께 있을 때만 그 요일로 읽습니다(0.1.9, 2026-12-12 결정). "금 시세 확인"·"일 늦잠"처럼
+    // 시각이 없으면 제목일 수 있어 지금처럼 둡니다. 읽은 뒤에는 "금요일"과 같은 규칙(다가오는 그 요일, 오늘이면 오늘)입니다.
+    if (leadDow && times.length) {
+      const before = rest;
+      rest = rest.replace(new RegExp(`^(\\s*)${leadDow}(?=\\s)`), `$1${leadDow}요일`);
+      if (rest !== before) leadRead = leadDow;
+    }
     const first = readDate();
     const second = first && first.mark ? readDate() : null;
     // ---- 주 없이 쓴 요일 범위: 매주 반복인지 다가오는 한 번인지(0.1.9). 토·일이 들어가면 기본은 한 번("주말"과 같은 규칙),
@@ -711,6 +721,11 @@
       const range = bareRange.text;
       if (bareRange.mode === 'once') out.notice = `“${range}”${topic(range)} 다가오는 한 번으로 만들어요. 매주 반복이면 “매주 ${range} …”처럼 써 주세요.`;
       else out.notice = `“${range}”${topic(range)} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${range} …”, “다음 주 ${range} …”처럼 주를 붙여 주세요.`;
+    }
+    // 한 글자 요일을 날짜로 읽었으면 미리보기에서 알립니다("일 9시 시작"의 "일"이 일요일이 아니면 바로 알아챌 수 있게).
+    if (leadRead) {
+      const said = `“${leadRead}”${topic(leadRead)} ${leadRead}요일로 읽었어요.`;
+      out.notice = out.notice ? `${out.notice} ${said}` : said;
     }
     // 반복 종료일까지 회차가 하나뿐이면 날짜를 잘못 읽었을 수 있어 미리보기에서 알립니다(막지는 않음).
     if (out.repeat !== 'none' && out.repeatUntil && Recurrence) {
