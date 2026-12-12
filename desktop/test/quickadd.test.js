@@ -90,19 +90,43 @@ t('밤 1시~4시 작업', { kind: 'event', title: '작업', start: '2026-11-05T0
 t('밤 12시~2시 정비', { kind: 'event', title: '정비', start: '2026-11-05T00:00', end: '2026-11-05T02:00' });
 t('밤 10시 산책', { kind: 'event', start: '2026-11-04T22:00' });   // 기존 밤 시각은 그대로
 // 이번주/다음주 + 요일은 설정의 주 시작일을 따릅니다. 기준일 2026-11-04(수).
-const tw = (input, weekStart, date) => {
-  const r = parse(input, NOW, cats, { weekStart });
-  assert.strictEqual(r.date, date, `"${input}" (주 시작 ${weekStart ? '월' : '일'}) → ${r.date} (기대 ${date})`);
+const tw = (input, weekStart, date, now = NOW) => {
+  const r = parse(input, now, cats, { weekStart });
+  assert.strictEqual(r.date, date, `"${input}" (주 시작 ${weekStart ? '월' : '일'}, ${now.getMonth() + 1}/${now.getDate()}) → ${r.date} (기대 ${date})`);
   n++; console.log(`PASS ${input} / 주 시작 ${weekStart ? '월' : '일'}`);
 };
+// (0.1.9, 2026-12-12 결정) "이번 주 일요일"은 "일요일"과 같은 날, 곧 다가오는 일요일입니다. 일요일 시작 주에서도
+// 지난 일요일(이번 주 첫날)로 읽지 않습니다. 0.1.8까지는 일요일 시작이면 11/1, 다음 주 일요일은 11/8이었습니다.
 tw('이번주 일요일 등산', 1, '2026-11-08'); // 월요일 시작: 다가오는 일요일
-tw('이번주 일요일 등산', 0, '2026-11-01'); // 일요일 시작: 이번 주 첫날
+tw('이번주 일요일 등산', 0, '2026-11-08'); // 일요일 시작도 다가오는 일요일
 tw('다음주 일요일 등산', 1, '2026-11-15');
-tw('다음주 일요일 등산', 0, '2026-11-08');
+tw('다음주 일요일 등산', 0, '2026-11-15');
 tw('이번주 월요일 회의', 1, '2026-11-02');
 tw('다음주 월요일 회의', 1, '2026-11-09');
 tw('다다음주 토요일 여행', 1, '2026-11-21');
-assert.strictEqual(parse('이번주 일요일 등산', NOW, cats).date, '2026-11-01', '설정을 주지 않으면 기존처럼 일요일 시작'); n++;
+assert.strictEqual(parse('이번주 일요일 등산', NOW, cats).date, '2026-11-08', '설정을 주지 않아도(일요일 시작) 다가오는 일요일'); n++;
+{
+  // 시뮬레이션에서 본 그대로: 12/8(화)에 쓴 "이번 주 일요일"은 "일요일"과 같은 12/13
+  const TUE = new Date(2026, 11, 8, 10, 0);
+  const SUN = new Date(2026, 11, 13, 10, 0);
+  for (const weekStart of [0, 1]) {
+    tw('이번 주 일요일 교회', weekStart, '2026-12-13', TUE);
+    tw('일요일 교회', weekStart, '2026-12-13', TUE);
+    tw('다음 주 일요일 교회', weekStart, '2026-12-20', TUE);
+    tw('다다음 주 일요일 교회', weekStart, '2026-12-27', TUE);
+    // 일요일 당일에는 "일요일"·"이번 주 일요일" 모두 오늘이고, 다음 주 일요일은 일주일 뒤
+    tw('이번 주 일요일 교회', weekStart, '2026-12-13', SUN);
+    tw('일요일 교회', weekStart, '2026-12-13', SUN);
+    tw('다음 주 일요일 교회', weekStart, '2026-12-20', SUN);
+  }
+  // 일요일이 아닌 요일은 지금처럼 설정의 주 시작일부터 셈
+  tw('이번 주 월요일 회의', 0, '2026-12-07', TUE);
+  tw('이번 주 토요일 캠핑', 0, '2026-12-12', TUE);
+  tw('다음 주 월요일 회의', 0, '2026-12-14', TUE);
+  // 일요일로 시작하는 주 범위도 같은 일요일부터
+  const r = parse('이번 주 일~화 출장', TUE, cats, { weekStart: 0 });
+  assert.deepStrictEqual([r.start, r.end, r.invalid], ['2026-12-13', '2026-12-15', undefined], `이번 주 일~화: ${JSON.stringify(r)}`); n++;
+}
 // 자정을 넘긴 새벽(5시 전)에 날짜 없이(또는 "오늘") "밤 12시·1~4시"를 쓰면, 아직 지나지 않았다면 지금 지나고 있는 이 밤입니다.
 const AFTER_MIDNIGHT = new Date(2026, 10, 5, 0, 30);
 const tn = (input, now, start) => {

@@ -527,7 +527,10 @@
       if ((g = grab(/(이번|다음|다다음)\s*주\s*([일월화수목금토])\s*요일?/))) {
         // 주의 첫날(설정의 주 시작일)부터 셉니다. 월요일 시작이면 "이번주 일요일"은 다가오는 일요일입니다.
         const base = addDays(today, -((today.getDay() - weekStart + 7) % 7) + { 이번: 0, 다음: 7, 다다음: 14 }[g[1]]);
-        return fixed(g, addDays(base, (DOW.indexOf(g[2]) - weekStart + 7) % 7));
+        const day = addDays(base, (DOW.indexOf(g[2]) - weekStart + 7) % 7);
+        // 일요일 시작 주에서도 "이번 주 일요일"은 "일요일"과 같은 다가오는 일요일입니다(0.1.9, 2026-12-12 결정).
+        // 지난 일요일(그 주 첫날)로 읽지 않고, 오늘이 일요일이면 오늘입니다. 다음 주·다다음 주도 여기서 1주·2주 뒤입니다.
+        return fixed(g, weekStart === 0 && g[2] === '일' && today.getDay() !== 0 ? addDays(day, 7) : day);
       }
       if ((g = grab(/(이번|다음)\s*달\s*(\d{1,2})\s*일/))) {
         const target = new Date(today.getFullYear(), today.getMonth() + (g[1] === '다음' ? 1 : 0), 1);
