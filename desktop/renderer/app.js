@@ -445,10 +445,40 @@
     if (x.t) data.todos = data.todos.filter((t) => t !== x.t);
     else data.events = data.events.filter((e) => e !== x.o.ev);
   }
-  function moveAllLate(items, targetKey) {
-    for (const x of items) moveLateItem(x, targetKey);
-    save();
-    render();
+  // 앱 안의 확인 창. 취소·Esc는 false, 확인 버튼만 true입니다. Electron의 confirm()은 Windows에서 닫은 뒤
+  // 입력칸이 포커스를 잃는 문제가 알려져 있어 쓰지 않습니다.
+  function askConfirm({ title, message, ok }) {
+    const dlg = $('#confirmDialog');
+    if (dlg.open) return Promise.resolve(false);
+    $('#confirmTitle').textContent = title;
+    $('#confirmMessage').textContent = message;
+    $('#confirmOk').textContent = ok;
+    dlg.returnValue = '';
+    return new Promise((resolve) => {
+      dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+      dlg.showModal();
+      $('#confirmCancel').focus();
+    });
+  }
+  // "모두 오늘로"(0.1.9, 2026-12-12 결정): 할 일만 있으면 바로 옮기고, 지난 일정이 섞여 있으면 먼저 묻습니다.
+  // 옮기기를 누르면 모두, 취소하면 아무것도 옮기지 않습니다. 누른 순간의 목록을 다시 모아 옮겨 창이 열린 동안
+  // 동기화로 바뀐 자료도 반영하고, 그사이 계정 자료가 전환됐으면 아무것도 옮기지 않습니다.
+  function moveAllLate(collect, targetKey) {
+    const apply = (items) => { for (const x of items) moveLateItem(x, targetKey); save(); render(); };
+    const items = collect();
+    const events = items.filter((x) => x.o).length;
+    if (!events) { apply(items); return; }
+    const todos = items.length - events;
+    const generation = profileGeneration;
+    askConfirm({
+      title: '지난 일정도 모두 오늘로 가져올까요?',
+      message: `${todos ? `할 일 ${todos}개와 ` : ''}지난 일정 ${events}개를 오늘로 옮겨요. 일정은 날짜만 오늘로 바뀌고 시각과 길이는 그대로예요.`,
+      ok: '옮기기',
+    }).then((yes) => {
+      if (!yes) return;
+      if (generation !== profileGeneration) { toast('계정 자료가 바뀌어 옮기지 않았어요. 다시 확인해 주세요.'); return; }
+      apply(collect());
+    });
   }
 
   // 밀린 일 한 줄 오른쪽의 처리 버튼: 오늘로 / 내일로 / 날짜 / 삭제
@@ -969,7 +999,7 @@
       const now = new Date();
       const todayKey = fmtDate(now);
       $('#lateAllBtn').disabled = !lateAll.length;
-      $('#lateAllBtn').onclick = () => moveAllLate(lateAll, todayKey);
+      $('#lateAllBtn').onclick = () => moveAllLate(() => collectLate(false), todayKey);
       if (!lateAll.length) list.append(h('div', { class: 'empty', text: '밀린 일이 없어요 🎉' }));
       for (const x of lateAll) list.append(lateRow(x, now, todayKey));
       $('#todoCount').textContent = `밀린 일 ${lateAll.length}개`;
@@ -1647,7 +1677,7 @@
                 state.lateExpanded ? '접기' : `+${lateItems.length - LATE_SHOWN}개 더 보기`)
               : null,
             h('button', { type: 'button', class: 'link-btn', onclick: () => { state.todoFilter = 'late'; goPage('todos'); } }, '할 일에서 보기'),
-            h('button', { type: 'button', class: 'link-btn', onclick: () => moveAllLate(lateItems, todayKey) }, '모두 오늘로'))),
+            h('button', { type: 'button', class: 'link-btn', onclick: () => moveAllLate(() => collectLate(true), todayKey) }, '모두 오늘로'))),
         shown.map((x) => lateRow(x, now, todayKey)));
     }
 

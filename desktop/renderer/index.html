@@ -605,6 +605,18 @@
     </form>
   </dialog>
 
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <form method="dialog" class="dlg">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmMessage"></p>
+      <div class="dlg-actions">
+        <span class="spacer"></span>
+        <button type="submit" value="cancel" id="confirmCancel" class="btn">취소</button>
+        <button type="submit" value="ok" id="confirmOk" class="btn primary">확인</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="recurrence.js"></script>
   <script src="holidays.js"></script>
   <script src="quickadd.js"></script>

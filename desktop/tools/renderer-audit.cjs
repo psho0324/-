@@ -35,6 +35,7 @@ async function scenario(name, fixture, run, native = false) {
         restoreBackup: async () => { throw Error('Synthetic restore failure'); },
         onExternalChange: () => {},
         onSaveBackup: cb => { window.__saveBackup = cb; },
+        onSyncedChange: cb => { window.__synced = cb; },
       };
     } else localStorage.setItem('planner-data', JSON.stringify(fixture));
   }, {fixture, native});
@@ -717,6 +718,70 @@ async function scenario(name, fixture, run, native = false) {
     await page.evaluate(() => { window.plannerDiagnostics.saveReport = async () => { throw new Error('Synthetic failure'); }; });
     await button.click();
     await page.waitForFunction(() => document.querySelector('#set-reportMsg').classList.contains('err'));
+  }, true);
+  // 2026-12-12 결정: "모두 오늘로"에 지난 일정이 섞여 있으면 먼저 묻고, 옮기기를 눌렀을 때만 모두 옮김. 할 일만 있으면 바로 옮김
+  const lateFixture = () => ({
+    ...blank(), settings: { taskTrackingSince: '2026-11-01' },
+    todos: [{ id: 'lt1', title: 'Synthetic late task', due: '2026-11-05', done: false, priority: 1 }],
+    events: [
+      { id: 'le1', title: 'Synthetic missed meeting', start: '2026-11-06T10:00', end: '2026-11-06T11:30', repeat: 'none' },
+      { id: 'le2', title: 'Synthetic missed trip', start: '2026-11-03', end: '2026-11-04', allDay: true, repeat: 'none' },
+    ],
+  });
+  await scenario('Move-all-late asks before bringing past events to today', lateFixture(), async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T09:00:00+09:00')); // 화요일
+    await page.locator('[data-nav="todos"]').click(); await page.locator('[data-nav="home"]').click(); // 고정 시각으로 다시 그림
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner-data')));
+    const dates = async () => { const d = await saved(); return [d.todos[0].due, d.events[0].start, d.events[0].end, d.events[1].start, d.events[1].end]; };
+    const before = ['2026-11-05', '2026-11-06T10:00', '2026-11-06T11:30', '2026-11-03', '2026-11-04'];
+    const dlg = page.locator('#confirmDialog');
+    const moveAll = page.locator('#homeBody .link-btn', { hasText: '모두 오늘로' });
+    // 홈: 묻는 창이 뜨고 할 일·지난 일정 수를 알려 줌. 기본 포커스는 취소
+    await moveAll.click();
+    await dlg.waitFor({ state: 'visible' });
+    const text = await dlg.textContent();
+    assert(text.includes('할 일 1개') && text.includes('지난 일정 2개') && text.includes('시각과 길이는 그대로'), 'Confirm text: ' + text);
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'confirmCancel', 'Cancel should be focused first');
+    // 취소: 아무것도 옮기지 않음
+    await page.locator('#confirmCancel').click();
+    await dlg.waitFor({ state: 'hidden' });
+    assert.deepEqual(await dates(), before, 'Cancel must not move anything');
+    // Esc도 취소
+    await moveAll.click();
+    await dlg.waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'hidden' });
+    assert.deepEqual(await dates(), before, 'Escape must not move anything');
+    // 할 일 탭의 "모두 오늘로"도 같은 창. 옮기기를 누르면 모두 오늘로(일정은 시각·길이·기간 그대로)
+    await page.locator('[data-nav="todos"]').click();
+    await page.locator('[data-filter="late"]').click();
+    await page.locator('#lateAllBtn').click();
+    await dlg.waitFor({ state: 'visible' });
+    await page.locator('#confirmOk').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos[0].due === '2026-11-10');
+    assert.deepEqual(await dates(), ['2026-11-10', '2026-11-10T10:00', '2026-11-10T11:30', '2026-11-10', '2026-11-11']);
+    assert.equal(await page.locator('#lateTabCount').textContent(), '', 'Nothing should stay late');
+  });
+  await scenario('Move-all-late moves tasks at once when there are no past events', { ...lateFixture(), events: [] }, async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T09:00:00+09:00'));
+    await page.locator('[data-nav="todos"]').click(); await page.locator('[data-nav="home"]').click();
+    await page.locator('#homeBody .link-btn', { hasText: '모두 오늘로' }).click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos[0].due === '2026-11-10');
+    assert.equal(await page.locator('#confirmDialog').isVisible(), false, 'No question for tasks only');
+  });
+  await scenario('Move-all-late does nothing if the account data changed while asking', lateFixture(), async page => {
+    await page.clock.setFixedTime(new Date('2026-11-10T09:00:00+09:00'));
+    await page.locator('[data-nav="todos"]').click(); await page.locator('[data-nav="home"]').click();
+    await page.locator('#homeBody .link-btn', { hasText: '모두 오늘로' }).click();
+    await page.locator('#confirmDialog').waitFor({ state: 'visible' });
+    // 묻는 동안 다른 계정 자료로 바뀜(가짜 자료). 옮기기를 눌러도 새 자료는 그대로
+    const other = { ...lateFixture(), todos: [{ id: 'ot1', title: 'Synthetic other task', due: '2026-11-02', done: false, priority: 1 }] };
+    await page.evaluate(next => window.__synced({ data: next, baseData: next, reason: 'profile' }), other);
+    await page.locator('#confirmOk').click();
+    await page.locator('#confirmDialog').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.querySelector('#toast') && document.querySelector('#toast').textContent.includes('옮기지 않았어요'));
+    assert(!JSON.stringify(await page.evaluate(() => window.__persisted)).includes('2026-11-10'), 'Nothing may be moved to today');
+    assert.equal(await page.locator('#homeBody .late', { hasText: 'Synthetic other task' }).count(), 1, 'Switched data must stay late');
   }, true);
   await scenario('Rejected native backup/folder/restore calls show recoverable feedback', blank(), async page => {
     await page.locator('[data-nav="settings"]').click();
