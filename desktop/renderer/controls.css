@@ -383,6 +383,8 @@ input.habit-record-date {
 
 .habit-week-labels { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; color: var(--muted); font-size: 10px; text-align: center; margin-top: 12px; }
 
+.tick { display: contents; } /* 체크 칸을 감싼 라벨: 손가락으로 쓰는 화면에서만 넓어집니다(아래) */
+
 /* ---------- 손가락으로 쓰는 화면(휴대폰·태블릿) ----------
    마우스를 쓰는 PC에는 적용되지 않습니다. 검사: tools/phone-audit.cjs */
 @media (pointer: coarse) {
@@ -391,4 +393,25 @@ input.habit-record-date {
   :is(select, textarea):not([type="checkbox"]):not([type="radio"]) {
     font-size: 16px;
   }
+
+  /* 누르는 칸은 높이 40px 안팎으로 키웁니다. */
+  .btn, .btn.small, .habit-actions .btn, .quick-open, .side-toggle, .late-btn, .link-btn, .mc-title, .agenda-add,
+  .seg button, .filters button, .qk-range button, .cat-toggle, .cat-edit, .habit-heading, summary,
+  .dp select, select, input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 40px;
+  }
+  .icon-btn, .icon-btn.small, .side-toggle { min-width: 40px; min-height: 40px; }
+  .late-btn, .filters button { padding-inline: 12px; }
+  .link-btn { padding-inline: 8px; }
+  summary { padding-block: 9px; }
+  .swatch { width: 36px; height: 36px; }
+  .colors { flex-wrap: wrap; }
+  .weekday-picks label { min-height: 40px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; flex-shrink: 0; }
+  .dlg label.row { min-height: 40px; }
+
+  /* 목록의 체크 칸: 줄 높이 전체와 칸 둘레까지 누를 수 있습니다. */
+  .todo:not(.dot), .sch, .mini:not(.cell) { min-height: 44px; }
+  .tick { display: flex; align-items: center; align-self: stretch; flex-shrink: 0; min-height: 44px; margin: -6px 0 -6px -8px; padding: 0 8px; }
+  .todo-title, .mini-title { padding-block: 5px; }
 }

@@ -1054,7 +1054,7 @@
       const proj = projById(t.projectId);
       const sub = [proj ? proj.title : null, cat ? catName(cat) : null].filter(Boolean).join(' · ');
       list.append(h('div', { class: 'todo' + (box.checked ? ' done' : '') },
-        box,
+        tick(box),
         h('span', { class: 'priority-label p' + (t.priority ?? 1), text: '우선순위: ' + ['낮음', '보통', '높음'][t.priority ?? 1] }),
         h('span', { class: 'todo-main' },
           h('span', { class: 'todo-title', text: (repeating ? '↻ ' : '') + t.title, onclick: () => openTodoDialog(t) }),
@@ -1084,12 +1084,16 @@
     return { text, cls };
   }
 
+  // 체크 칸을 감싸 휴대폰에서 누르는 자리를 넓힙니다(PC에서는 자리를 차지하지 않음, controls.css의 .tick).
+  // 줄 전체를 누르면 편집 창이 열리는 곳이 있어, 칸 둘레를 누른 것은 줄까지 전달하지 않습니다.
+  const tick = (box) => h('label', { class: 'tick', onclick: (e) => e.stopPropagation() }, box);
+
   function miniTodo(t) {
     const box = h('input', { type: 'checkbox', 'aria-label': '완료' });
     box.checked = !!t.done;
     box.addEventListener('change', () => { setTodoDone(t, box.checked); save(); render(); });
     return h('div', { class: 'mini' + (t.done ? ' done' : '') },
-      box,
+      tick(box),
       h('span', { class: 'mini-title', text: t.title, onclick: () => openTodoDialog(t) }),
       t.due ? h('span', { class: 'muted', text: shortDate(t.due) }) : null);
   }
@@ -1597,7 +1601,7 @@
       class: 'sch' + (done ? ' done' : ''),
       onclick: () => openEventDialog(o.ev, { occDate: key }),
     },
-    box,
+    tick(box),
     h('span', { class: 'sch-bar' }),
     h('span', { class: 'sch-time', text: when }),
     h('span', { class: 'sch-title', text: (repeating ? '↻ ' : '') + (o.ev.title || '(제목 없음)') }),
@@ -1616,7 +1620,7 @@
     const overdue = isLateTodo(t, todayKey);
     const late = overdue ? Math.round((parseLocal(todayKey) - parseLocal(t.due)) / DAY_MS) : 0;
     return h('div', { class: 'todo' + (done ? ' done' : '') },
-      box,
+      tick(box),
       h('span', { class: 'priority-label p' + (t.priority ?? 1), text: '우선순위: ' + ['낮음', '보통', '높음'][t.priority ?? 1] }),
       h('span', { class: 'todo-main' },
         h('span', { class: 'todo-title', text: (repeating ? '↻ ' : '') + t.title, onclick: () => openTodoDialog(t, repeating ? { occDate: todayKey } : {}) }),

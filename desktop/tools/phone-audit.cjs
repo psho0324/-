@@ -13,7 +13,8 @@ const server = http.createServer((req, res) => {
   res.end(fs.readFileSync(path.join(root, name)));
 });
 const PHONES = { 'iPhone 13': devices['iPhone 13'], 'iPhone SE': devices['iPhone SE'] }; // 390x664, 320x568
-const MIN_TARGET = 36; // 누르는 칸의 최소 가로·세로(px). 웹 접근성 기준(WCAG 2.2 AA)은 24px입니다.
+// 누르는 칸의 최소 크기(px). 웹 접근성 기준(WCAG 2.2 AA)은 24px입니다. 320px 화면의 달력은 한 주 7칸이라 가로만 32px까지 둡니다.
+const MIN_HEIGHT = 36, MIN_WIDTH = 32;
 const event = (id, title, start, end, extra = {}) => ({ id, title, allDay: false, timeType: 'range', start, end, repeat: 'none', repeatInterval: 1, repeatUntil: null, exceptions: [], reminder: null, categoryId: 'c1', memo: '', ...extra });
 const fixture = () => ({
   categories: [{ id: 'c1', name: 'Synthetic work', color: '#3b82f6' }],
@@ -125,6 +126,47 @@ async function eachScreen(page, check) {
       if (found.length) small[where] = found;
     });
     none(small, 'Fields under 16px');
+  });
+
+  await scenario('Everything tappable is big enough for a finger and stays on screen', async page => {
+    const small = {};
+    await eachScreen(page, async where => {
+      const found = await page.evaluate(([minW, minH]) => {
+        const top = document.querySelector('dialog[open]') || document.body, out = [], seen = new Set();
+        if (document.documentElement.scrollWidth > document.documentElement.clientWidth) out.push('sideways scroll');
+        for (const el of top.querySelectorAll('button, select, summary, input:not([type=hidden])')) {
+          if (!el.offsetParent || getComputedStyle(el).opacity === '0') continue; // 날짜 고르기용 숨은 입력칸
+          const boxes = [el, el.closest('label')].filter(Boolean).map(x => x.getBoundingClientRect()).filter(b => b.width);
+          const w = Math.max(...boxes.map(b => b.width)), h = Math.max(...boxes.map(b => b.height)), b = el.getBoundingClientRect();
+          const name = `${el.id || el.className || el.type || el.tagName} ${Math.round(w)}x${Math.round(h)}`;
+          const off = b.left < -1 || b.right > innerWidth + 1;
+          if ((w < minW || h < minH || off) && !seen.has(name)) { seen.add(name); out.push(off ? name + ' off screen' : name); }
+        }
+        return out;
+      }, [MIN_WIDTH, MIN_HEIGHT]);
+      if (found.length) small[where] = found;
+    });
+    none(small, 'Targets too small');
+  });
+
+  await scenario('Ticking a task beside its box works and does not open the editor', async page => {
+    // 브라우저가 가까운 칸으로 눌림을 옮겨 주는 보정에 기대지 않도록, 그 자리가 정말 체크 칸의 라벨인지도 봅니다.
+    const hits = (x, y) => page.evaluate(p => !!document.elementFromPoint(p.x, p.y)?.closest('label')?.querySelector('input[type=checkbox]'), { x, y });
+    await nav(page, 'todos');
+    const input = page.locator('#todoList .todo', { hasText: 'Synthetic task today' }).locator('input');
+    await input.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const box = await input.boundingBox();
+    assert(await hits(box.x + box.width / 2 + 16, box.y + box.height / 2), 'The area beside the box must belong to it');
+    await page.touchscreen.tap(box.x + box.width / 2 + 16, box.y + box.height / 2); // 칸 중심에서 16px 옆
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('planner-data')).todos.find(t => t.id === 't1').done, null, { timeout: 3000 });
+    await nav(page, 'home');
+    const row = page.locator('.sch', { hasText: 'Synthetic meeting' });
+    await row.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const tick = await row.locator('input').boundingBox();
+    assert(await hits(tick.x + tick.width / 2, tick.y + tick.height / 2 + 15), 'The area below the box must belong to it');
+    await page.touchscreen.tap(tick.x + tick.width / 2, tick.y + tick.height / 2 + 15);
+    await page.waitForFunction(() => { const e = JSON.parse(localStorage.getItem('planner-data')).events.find(x => x.id === 'e1'); return e.done || (e.doneOn && e.doneOn['2026-12-08']); }, null, { timeout: 3000 });
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'Ticking must not open the editor');
   });
   if (failures) process.exitCode = 1;
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
