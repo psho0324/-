@@ -679,7 +679,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 /* 끌어서 이동 */
 .chip.movable, .tg-event.movable { cursor: grab; }
 .chip.dragging { opacity: 0.45; }
-.tg-event.movable { touch-action: none; user-select: none; }
+.tg-event.movable { user-select: none; }
 .tg-event.dragging { opacity: 0.85; z-index: 30; cursor: grabbing; box-shadow: var(--shadow); transition: none; }
 .cell.drop-target, .tg-allcell.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--today-bg); }
 

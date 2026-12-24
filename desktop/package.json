@@ -9,7 +9,7 @@
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "test:desktop": "node tools/desktop-smoke.cjs",
     "test:package": "node tools/check-package.cjs",
-    "test:renderer": "node tools/renderer-audit.cjs && node tools/v012-audit.cjs && node tools/account-ui-audit.cjs && node tools/account-callback-audit.cjs"
+    "test:renderer": "node tools/renderer-audit.cjs && node tools/phone-audit.cjs && node tools/v012-audit.cjs && node tools/account-ui-audit.cjs && node tools/account-callback-audit.cjs"
   },
   "devDependencies": {
     "@electron/asar": "3.4.1",

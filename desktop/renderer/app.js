@@ -653,7 +653,8 @@
     if (isRepeating(ev)) return;
     el.classList.add('movable');
     el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      // 손가락은 화면을 넘기는 동작과 구분되지 않아 끌어 옮기지 않습니다(누르면 편집 창에서 시간을 바꿀 수 있음).
+      if (e.button !== 0 || e.pointerType === 'touch') return;
       const sx = e.clientX;
       const sy = e.clientY;
       const cols = [...document.querySelectorAll('#calendar .tg-col')];
@@ -668,12 +669,16 @@
         if (!moving) { moving = true; el.classList.add('dragging'); }
         el.style.transform = `translate(${dx}px, ${(snapMin(dy) / 60) * HOUR_H}px)`;
       };
-      const up = (u) => {
+      const stop = () => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
-        if (!moving) return;
+        window.removeEventListener('pointercancel', stop); // 펜으로 화면을 넘기면 브라우저가 끌기를 취소합니다: 옮기지 않고 끝냄
         el.classList.remove('dragging');
         el.style.transform = '';
+      };
+      const up = (u) => {
+        stop();
+        if (!moving) return;
         el._justDragged = true;
         setTimeout(() => { el._justDragged = false; }, 0);
         let idx = rects.findIndex((r) => u.clientX >= r.left && u.clientX < r.right);
@@ -690,6 +695,7 @@
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', stop);
     });
   }
 

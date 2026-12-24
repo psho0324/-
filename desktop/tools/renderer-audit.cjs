@@ -783,6 +783,19 @@ async function scenario(name, fixture, run, native = false) {
     assert(!JSON.stringify(await page.evaluate(() => window.__persisted)).includes('2026-11-10'), 'Nothing may be moved to today');
     assert.equal(await page.locator('#homeBody .late', { hasText: 'Synthetic other task' }).count(), 1, 'Switched data must stay late');
   }, true);
+  await scenario('Dragging a timed event with the mouse moves it and can be undone', {
+    ...blank(), events: [{ id: 'e1', title: 'Synthetic draggable', start: '2026-12-08T11:00', end: '2026-12-08T12:00', allDay: false, repeat: 'none' }],
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-12-08T10:00:00+09:00')); await page.reload(); await page.waitForSelector('#homeBody .home');
+    await page.locator('[data-nav="calendar"]').click(); await page.locator('[data-view="day"]').click();
+    const saved = want => page.waitForFunction(v => JSON.parse(localStorage.getItem('planner-data')).events[0].start === v, want, { timeout: 3000 }); // 저장은 잠깐 모았다가 합니다
+    const box = await page.locator('.tg-event').boundingBox();
+    const x = box.x + 40, y = box.y + 20, hour = box.height; // 1시간짜리 일정이라 높이가 곧 한 시간
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + hour / 2, { steps: 4 }); await page.mouse.move(x, y + hour, { steps: 4 }); await page.mouse.up();
+    await saved('2026-12-08T12:00');
+    await page.locator('#toast button').click();
+    await saved('2026-12-08T11:00');
+  });
   await scenario('Rejected native backup/folder/restore calls show recoverable feedback', blank(), async page => {
     await page.locator('[data-nav="settings"]').click();
     await page.locator('#set-folderOpen').click();
