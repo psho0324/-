@@ -870,5 +870,24 @@ const t3 = (input, exp, opts, now) => {
   // 시각이 없으면 지금처럼 제목
   t3('다음 주 금 시세 확인', { kind: 'todo', title: '금 시세 확인', date: '2026-12-15', notice: undefined }, {}, TUE);
   t3('매주 일 정리', { kind: 'todo', title: '일 정리', repeat: 'weekly', notice: undefined }, {}, TUE);
+  // 날짜 옆에 덧붙인 요일(2026-12-24 재검토): 숫자로 쓴 날짜가 우선. 전에는 "12/25 금요일 3시"가 경고 없이 12/11로 저장됨
+  const xmas = { title: '파티', start: '2026-12-25T15:00', warning: undefined };
+  for (const s of ['12/25 금요일 3시 파티', '금요일 12/25 3시 파티', '금요일 (12/25) 3시 파티', '12/25 (금요일) 3시 파티', '25일 금요일 3시 파티', '금요일 25일 3시 파티',
+    '12월 25일 금요일 3시 파티', '금요일 12월 25일 3시 파티', '2026-12-25 금요일 3시 파티', '파티 12/25 금요일 3시']) t3(s, xmas, {}, TUE);
+  t3('금요일 12/25까지 보고서', { kind: 'todo', title: '보고서', date: '2026-12-25', warning: undefined }, {}, TUE);
+  t3('12/25 금요일까지 보고서', { kind: 'todo', title: '보고서', date: '2026-12-25', warning: undefined }, {}, TUE);
+  t3('12/25 금요일부터 12/27 일요일까지 여행', { kind: 'event', title: '여행', start: '2026-12-25', end: '2026-12-27', warning: undefined }, {}, TUE);
+  // 요일이 날짜와 다르면 날짜로 잡고 경고
+  for (const [s, start, day] of [['12/24 금요일 3시 파티', '2026-12-24T15:00', '12월 24일은 목요일'], ['월요일 1일 3시 파티', '2027-01-01T15:00', '1월 1일은 금요일']]) {
+    const r = p3(s, {}, TUE);
+    assert.deepStrictEqual([r.title, r.start], ['파티', start], s + JSON.stringify(r));
+    assert.ok((r.warning || '').includes(day), s + ' 경고: ' + r.warning); n++;
+  }
+  // 날짜가 아닌 숫자와 주를 붙인 요일은 그대로
+  t3('금요일 2일차 회의', { title: '2일차 회의', date: '2026-12-11' }, {}, TUE);
+  t3('금요일 1일 1식', { title: '1일 1식', date: '2026-12-11' }, {}, TUE);
+  t3('금요일 1.5 버전 배포', { title: '1.5 버전 배포', date: '2026-12-11' }, {}, TUE);
+  t3('12.25 금요일 3시 파티', xmas, {}, TUE);
+  t3('다음 주 금요일 3시 회의', { title: '회의', start: '2026-12-18T15:00', warning: undefined }, {}, TUE);
 }
 console.log(`\n${n} passed`);

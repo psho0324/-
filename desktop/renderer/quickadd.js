@@ -568,6 +568,33 @@
     let fromOnly = false; // "내일부터 휴가"처럼 끝 날짜 없이 "부터"만 있음
     let until = null;    // 반복 종료일
     let rangeEnd = null; // 반복 없는 여러 날 일정의 마지막 날
+    // "12/25 금요일", "금요일 12/25", "25일(금요일)"처럼 숫자로 쓴 날짜 바로 옆의 요일은 그 날짜를 덧붙여 설명한 말입니다.
+    // 날짜를 읽고 요일은 지우며, 서로 다르면 아래에서 경고합니다. 전에는 요일이 먼저 읽혀 다른 날에 조용히 저장됐습니다.
+    let besideDows = [];
+    {
+      const before = rest;
+      const NUM = '\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}|(?:\\d{4}\\s*년\\s*)?\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|\\d{1,2}[/.]\\d{1,2}|\\d{1,2}\\s*일';
+      const DAY = '\\(?([일월화수목금토])\\s*요일\\)?';
+      const END = '(?=\\s|$|에|까지|부터|~)';
+      const keep = (num, day) => {
+        // "금요일 1.5 버전"처럼 점을 쓴 숫자는 버전일 수 있어, 요일이 맞을 때만 날짜로 봅니다.
+        const dot = num.match(/^(\d{1,2})\.(\d{1,2})$/);
+        const d = dot && nextMD(+dot[1], +dot[2], today);
+        if (dot && (!d || d.getDay() !== DOW.indexOf(day))) return false;
+        besideDows.push(day);
+        return true;
+      };
+      rest = rest
+        .replace(new RegExp(`(^|\\s)(${NUM})\\s*${DAY}${END}`, 'g'), (all, pre, num, day) => (keep(num, day) ? pre + num : all))
+        .replace(new RegExp(`(^|\\s)${DAY}\\s*\\(?(${NUM})\\)?${END}`, 'g'), (all, pre, day, num, at, str) =>
+          (!/(?:주|째)$/.test(str.slice(0, at)) && keep(num, day) ? pre + num : all));
+      if (besideDows.length) {
+        const cleaned = rest;
+        const d = readDate();
+        rest = d && d.type !== 'dow' && d.at(today) ? cleaned : before; // "금요일 1일 1식"처럼 날짜로 읽히지 않는 숫자면 되돌림
+        if (rest === before) besideDows = [];
+      }
+    }
     // 한 글자 요일은 시각이 함께 있을 때만 그 요일로 읽습니다(0.1.9, 2026-12-12 결정). "금 시세 확인"·"일 늦잠"처럼
     // 시각이 없으면 제목일 수 있어 지금처럼 둡니다. 읽은 뒤에는 "금요일"과 같은 규칙(다가오는 그 요일, 오늘이면 오늘)입니다.
     // 다른 날짜("금 12/25 3시")나 날짜를 정한 반복("금 매달 5일")이 있으면 그쪽이 우선이고, 한 글자는 쓴 그대로 제목에 둡니다.
@@ -685,6 +712,9 @@
     else if (loneDay) out.warning = `“${loneDay[2]}${loneDay[3]}”는 날짜로 읽지 못했어요. 요일이면 “${loneDay[2]}요일${loneDay[3]} …”처럼 써 주세요.`;
     else if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
     else if (fromOnly) out.warning = '“부터”만 있고 끝 날짜가 없어요. 기간이면 “…까지”도 넣어 주세요.';
+    // 날짜 옆에 덧붙인 요일이 그 날짜(기간이면 양 끝)의 요일과 다르면 알립니다.
+    const wrongDow = date && besideDows.find((day) => ![date, rangeEnd, until].some((d) => d && DOW[d.getDay()] === day));
+    if (wrongDow) out.warning = `${out.warning ? out.warning + ' ' : ''}${date.getMonth() + 1}월 ${date.getDate()}일은 ${DOW[date.getDay()]}요일이에요. 쓰신 “${wrongDow}요일”과 달라요.`;
     if (repeatDays) out.repeatWeekdays = repeatDays;
     if (lastDay) out.repeatLastDay = true;
     // 시각 없는 반복은 반복 할 일, 시각이 있거나 종일인 반복은 일정입니다(12/4 결정).
