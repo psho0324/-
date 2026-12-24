@@ -854,5 +854,21 @@ const t3 = (input, exp, opts, now) => {
     assert.deepStrictEqual([r.title, r.start, r.notice], [`${days} ${s.split(' ').pop()}`, '2026-12-08T11:00', undefined], s + JSON.stringify(r));
     assert.ok((r.warning || '').includes(`“${days}”은 날짜로 읽지 못했어요`) && r.warning.includes(`“매주 ${joined} …”`), s + ' 경고: ' + r.warning); n++;
   }
+  // 주·매주를 붙인 한 글자 요일도 시각이 있으면 그 요일(전에는 "다음 주 금 3시"가 다음 주 화요일로 조용히 저장됨)
+  for (const weekStart of [0, 1]) {
+    const o = { weekStart };
+    t3('다음 주 금 3시 회의', { kind: 'event', title: '회의', start: '2026-12-18T15:00', notice: READ('금'), warning: undefined }, o, TUE);
+    t3('이번 주 금 3시 회의', { kind: 'event', title: '회의', start: '2026-12-11T15:00', notice: READ('금'), warning: undefined }, o, TUE);
+    t3('이번 주 일 9시 교회', { title: '교회', start: '2026-12-13T09:00', notice: READ('일') }, o, TUE);
+    t3('회의 다음주 금 15:00', { title: '회의', start: '2026-12-18T15:00' }, o, TUE);
+    t3('매주 금 3시 회의', { kind: 'event', title: '회의', start: '2026-12-11T15:00', repeat: 'weekly', repeatInterval: 1, notice: READ('금') }, o, TUE);
+    t3('격주 금 3시 회의', { title: '회의', start: '2026-12-11T15:00', repeat: 'weekly', repeatInterval: 2 }, o, TUE);
+    t3('매주 월 수 금 9시 헬스', { title: '헬스', start: '2026-12-09T09:00', repeat: 'weekly', repeatWeekdays: [1, 3, 5], warning: undefined }, o, TUE);
+  }
+  // 다른 날짜가 우선이면 요일로 읽었다고 알리지 않음(읽지 못한 말 경고만)
+  t3('다음 주 화 12월 25일 3시 파티', { start: '2026-12-25T15:00', notice: undefined }, {}, TUE);
+  // 시각이 없으면 지금처럼 제목
+  t3('다음 주 금 시세 확인', { kind: 'todo', title: '금 시세 확인', date: '2026-12-15', notice: undefined }, {}, TUE);
+  t3('매주 일 정리', { kind: 'todo', title: '일 정리', repeat: 'weekly', notice: undefined }, {}, TUE);
 }
 console.log(`\n${n} passed`);

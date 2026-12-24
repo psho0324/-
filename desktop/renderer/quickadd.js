@@ -138,6 +138,15 @@
     // "월 수 금 9시"처럼 띄어 쓴 요일이 이어지면 하루로 읽지 않고, 아래에서 쓰는 법을 알려 줍니다.
     const leadDow = (rest.match(/^\s*([일월화수목금토])(?=\s)(?!\s+[일월화수목금토]\s)/) || [])[1] || null;
     let leadRead = null;
+    // 주나 매주를 붙인 한 글자 요일도 시각이 있으면 그 요일입니다: "다음 주 금 3시 회의", "매주 금 3시 회의", "매주 월 수 금 9시"
+    // (2026-12-24, 12/12 결정 3번의 연장). 전에는 "다음 주 금 3시"가 일주일 뒤 같은 요일로 조용히 저장됐습니다.
+    if (/\d\s*시(?!간)|\d:\d\d/.test(rest)) {
+      rest = rest
+        .replace(/(^|\s)((?:매|격)\s*주(?:로)?|(?:이번|다음|다다음)\s*주)\s+([일월화수목금토])(?=\s)(?!\s+[일월화수목금토]\s)/,
+          (all, pre, week, day) => { leadRead = day; return `${pre}${week} ${day}요일`; })
+        .replace(/(^|\s)((?:매|격)\s*주(?:로)?)\s+([일월화수목금토](?:\s+[일월화수목금토])+)(?=\s)/,
+          (all, pre, week, days) => `${pre}${week} ${days.replace(/\s+/g, '')}`);
+    }
 
     // #카테고리
     m = rest.match(/(^|\s)#(\S+)/);
@@ -732,7 +741,8 @@
       else out.notice = `“${range}”${topic(range)} 매주 반복으로 만들어요. 한 주만이면 “이번 주 ${range} …”, “다음 주 ${range} …”처럼 주를 붙여 주세요.`;
     }
     // 한 글자 요일을 날짜로 읽었으면 미리보기에서 알립니다("일 9시 시작"의 "일"이 일요일이 아니면 바로 알아챌 수 있게).
-    if (leadRead) {
+    // 다른 날짜가 우선이라 요일이 제목에 남았으면(위의 읽지 못한 말 경고) 읽었다고 하지 않습니다.
+    if (leadRead && !title.includes(`${leadRead}요일`)) {
       const said = `“${leadRead}”${topic(leadRead)} ${leadRead}요일로 읽었어요.`;
       out.notice = out.notice ? `${out.notice} ${said}` : said;
     }
