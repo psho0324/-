@@ -168,6 +168,21 @@ async function eachScreen(page, check) {
     await page.waitForFunction(() => { const e = JSON.parse(localStorage.getItem('planner-data')).events.find(x => x.id === 'e1'); return e.done || (e.doneOn && e.doneOn['2026-12-08']); }, null, { timeout: 3000 });
     assert.equal(await page.locator('dialog[open]').count(), 0, 'Ticking must not open the editor');
   });
+
+  await scenario('Editor buttons stay reachable without scrolling the dialog', async page => {
+    const hidden = {};
+    await eachScreen(page, async where => {
+      const bad = await page.evaluate(() => {
+        const dialog = document.querySelector('dialog[open]');
+        if (!dialog) return null;
+        const row = dialog.querySelector('.dlg-actions');
+        const bottom = Math.min(innerHeight, dialog.getBoundingClientRect().bottom), b = row.getBoundingClientRect();
+        return b.bottom > bottom + 1 || b.top < dialog.getBoundingClientRect().top ? `${Math.round(b.top)}~${Math.round(b.bottom)} of ${Math.round(bottom)}` : null;
+      });
+      if (bad) hidden[where] = bad;
+    });
+    none(hidden, 'Buttons below the fold');
+  });
   if (failures) process.exitCode = 1;
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close(); await new Promise(r => server.close(r));
