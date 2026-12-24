@@ -739,7 +739,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
   .cell.mini .hol-name { display: none; }
   .cell.mini .dots { display: flex; gap: 3px; align-items: center; min-height: 8px; }
   .cell.mini .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--accent)); }
-  .cell.mini .dot.todo { background: transparent; border: 1.5px solid var(--c, var(--muted)); box-sizing: border-box; }
+  /* 할 일 목록 줄(.todo)의 안쪽 여백이 점에도 걸려 길쭉해지지 않게 0으로 둬요 */
+  .cell.mini .dot.todo { padding: 0; background: transparent; border: 1.5px solid var(--c, var(--muted)); box-sizing: border-box; }
   .cell.mini .dots-more { font-size: 9px; color: var(--muted); line-height: 1; }
   .cell.mini.sel { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--today-bg); }
 }

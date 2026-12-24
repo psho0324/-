@@ -69,6 +69,7 @@ async function swipe(ctx, page, x, y, dx, dy) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(300);
 }
+const none = (found, message) => assert(!Object.keys(found).length, message + ': ' + JSON.stringify(found));
 // 주요 화면과 편집 창을 차례로 열고 check를 부릅니다.
 async function eachScreen(page, check) {
   await check('home');
@@ -104,6 +105,15 @@ async function eachScreen(page, check) {
       assert.equal((await saved(page)).events[0].start, '2026-12-08T11:00', `${view}: a swipe must never change the event`);
       assert(await top() > before + 40, `${view}: the screen must scroll (${before} -> ${await top()})`);
     }
+  });
+
+  await scenario('Month dots stay round for tasks as well as events', async page => {
+    await nav(page, 'calendar');
+    await page.locator('[data-view="month"]').tap();
+    const dots = await page.locator('.cell.mini .dot').evaluateAll(all => all.map(el => { const b = el.getBoundingClientRect(); return { todo: el.classList.contains('todo'), w: b.width, h: b.height }; }));
+    assert(dots.some(d => d.todo) && dots.some(d => !d.todo), 'The month must show both kinds of dots');
+    const bad = dots.filter(d => Math.abs(d.w - d.h) > 0.5 || d.w > 8);
+    assert.deepEqual(bad.slice(0, 2), [], `${bad.length} stretched dots`);
   });
   if (failures) process.exitCode = 1;
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
