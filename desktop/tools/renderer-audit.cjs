@@ -796,6 +796,31 @@ async function scenario(name, fixture, run, native = false) {
     await page.locator('#toast button').click();
     await saved('2026-12-08T11:00');
   });
+  await scenario('Month view never cuts items off without saying how many are hidden', {
+    ...blank(), events: [5, 3, 1].flatMap((count, day) => Array.from({ length: count }, (_, i) => ({
+      id: `m${day}-${i}`, title: `Synthetic item ${i + 1}`, start: `2026-12-${22 + day}T1${i}:00`, end: `2026-12-${22 + day}T1${i}:30`, allDay: false, repeat: 'none',
+    }))),
+  }, async page => {
+    await page.clock.setFixedTime(new Date('2026-12-08T10:00:00+09:00')); await page.reload(); await page.waitForSelector('#homeBody .home');
+    await page.locator('[data-nav="calendar"]').click();
+    const read = () => page.evaluate(() => ['2026-12-22', '2026-12-23', '2026-12-24'].map(date => {
+      const cell = document.querySelector(`.cell[data-date="${date}"]`), bottom = cell.getBoundingClientRect().bottom;
+      const seen = [...cell.querySelectorAll('.chip, .more')].filter(el => el.getBoundingClientRect().height);
+      const more = seen.find(el => el.classList.contains('more'));
+      return { cut: seen.filter(el => el.getBoundingClientRect().bottom > bottom + 0.5).length, names: seen.filter(el => el !== more).length, more: more ? +more.textContent.match(/\d+/)[0] : 0 };
+    }));
+    // 창 크기를 바꾸면(다시 그리지 않아도) 그때마다 맞아야 합니다. 932x430은 큰 휴대폰을 가로로 든 크기입니다.
+    for (const [width, height, names] of [[900, 600], [1280, 720], [932, 430], [1440, 900, 3], [900, 600]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(100);
+      const days = await read();
+      days.forEach((d, i) => {
+        assert.equal(d.cut, 0, `${width}x${height} day ${i}: nothing may be cut off ${JSON.stringify(days)}`);
+        assert.equal(d.names + d.more, [5, 3, 1][i], `${width}x${height} day ${i}: every item is shown or counted ${JSON.stringify(days)}`);
+      });
+      if (names) assert.deepEqual(days.map(d => d.names), [3, 3, 1], 'A roomy window keeps showing three names');
+    }
+  });
   await scenario('Rejected native backup/folder/restore calls show recoverable feedback', blank(), async page => {
     await page.locator('[data-nav="settings"]').click();
     await page.locator('#set-folderOpen').click();

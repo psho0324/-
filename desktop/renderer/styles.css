@@ -170,7 +170,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(52px, 1fr)); /* 날짜와 "+N개 더보기"는 늘 보이는 높이. 더 낮은 창에서는 달력이 스크롤됩니다 */
+  overflow-y: auto;
 }
 .cell {
   padding: 4px;

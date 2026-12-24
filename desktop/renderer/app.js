@@ -823,8 +823,6 @@
         ...projectsForDay(day).map((p) => projectChip(p)),
         ...todosForDay(day).map((t) => todoChip(t, day)),
       ];
-      const shown = items.slice(0, MAX);
-      const rest = items.length - shown.length;
 
       const wk = day.getDay() === 0 ? ' sun' : day.getDay() === 6 ? ' sat' : '';
       const hol = holiday(day);
@@ -836,22 +834,43 @@
         onclick: () => openEventDialog(null, { date: day }),
       }, h('div', { class: 'cell-top' },
         h('div', { class: 'num' + wk + (hol ? ' hol' : ''), text: String(day.getDate()) }),
-        hol ? h('span', { class: 'hol-name' + (hol.sub ? ' sub' : ''), text: hol.name, title: hol.name }) : null), shown);
+        hol ? h('span', { class: 'hol-name' + (hol.sub ? ' sub' : ''), text: hol.name, title: hol.name }) : null), items.slice(0, MAX));
 
       makeDropDay(cell, day);
-      if (rest > 0) {
-        cell.append(h('div', {
+      if (items.length) {
+        const more = h('div', {
           class: 'more',
           onclick: (e) => {
             e.stopPropagation();
             state.cursor = day;
             setView('day');
           },
-        }, `+${rest}개 더보기`));
+        });
+        more.dataset.total = String(items.length);
+        cell.append(more);
       }
       grid.append(cell);
     }
     root.append(grid);
+    fitMonth(grid);
+  }
+
+  // 칸이 낮아 이름 세 개가 다 들어가지 않으면, 잘라 보이지 않고 들어가는 만큼만 보여 준 뒤 나머지를 "+N개 더보기"로 셉니다.
+  function fitMonth(grid) {
+    for (const cell of grid.children) {
+      const more = cell.querySelector('.more');
+      if (!more) continue;
+      const chips = [...cell.querySelectorAll('.chip')];
+      let shown = chips.length;
+      const show = () => {
+        chips.forEach((el, i) => { el.hidden = i >= shown; });
+        const rest = Number(more.dataset.total) - shown;
+        more.hidden = rest <= 0;
+        more.textContent = `+${rest}개 더보기`;
+      };
+      show();
+      while (shown > 0 && cell.scrollHeight > cell.clientHeight) { shown--; show(); }
+    }
   }
 
   // ---------- 주/일 뷰 ----------
@@ -2812,6 +2831,10 @@
       $('#sideToggle').setAttribute('aria-label', open ? '검색·카테고리 닫기' : '검색·카테고리 열기');
     });
     // 화면 폭이 좁은/넓은 쪽으로 바뀌면(휴대폰 가로 회전, 창 크기 조절) 달력 구성을 다시 그려요.
+    window.addEventListener('resize', () => {
+      const grid = document.querySelector('#calendar:not(.compact) .month-grid');
+      if (grid) fitMonth(grid);
+    });
     if (narrowMQ.addEventListener) narrowMQ.addEventListener('change', () => { closeSideMenu(); render(); });
     $('#quickInput').addEventListener('input', renderQuickPreview);
     document.querySelectorAll('[data-qkind]').forEach((b) => b.addEventListener('click', () => { state.quickKind = b.dataset.qkind; renderQuickPreview(); $('#quickInput').focus(); }));
