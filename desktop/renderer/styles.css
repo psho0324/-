@@ -109,6 +109,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-radius: 6px;
   background: var(--bg);
   cursor: pointer;
+  white-space: nowrap;
 }
 .btn:hover { background: var(--hover); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
@@ -535,6 +536,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 
 /* ---------- 좁은 화면 ---------- */
 @media (max-width: 1100px) {
+  .topbar { flex-wrap: wrap; row-gap: 6px; } /* 좁은 창에서 월·주·일 버튼이 가려지지 않게 다음 줄로 */
   .home { grid-template-columns: 1fr; }
   .stats-row { grid-template-columns: 1fr 1fr; }
 }

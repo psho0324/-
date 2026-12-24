@@ -821,6 +821,21 @@ async function scenario(name, fixture, run, native = false) {
       if (names) assert.deepEqual(days.map(d => d.names), [3, 3, 1], 'A roomy window keeps showing three names');
     }
   });
+  await scenario('Calendar buttons are never covered or squeezed in a small window', blank(), async page => {
+    await page.locator('[data-nav="calendar"]').click();
+    for (const [width, height] of [[770, 500], [900, 600], [932, 430], [1093, 614], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      for (const view of ['month', 'week', 'day']) {
+        await page.evaluate(v => document.querySelector(`[data-view="${v}"]`).click(), view);
+        const bad = await page.evaluate(() => [...document.querySelectorAll('.topbar button')].filter(el => el.offsetParent).filter(el => {
+          const b = el.getBoundingClientRect();
+          const reach = [b.left + 3, b.right - 3].every(x => el.contains(document.elementFromPoint(x, b.top + b.height / 2)));
+          return !reach || b.height > 36; // 36px보다 높으면 글자가 두 줄로 꺾인 것
+        }).map(el => el.textContent.trim()));
+        assert.deepEqual(bad, [], `${width}x${height} ${view}`);
+      }
+    }
+  });
   await scenario('Rejected native backup/folder/restore calls show recoverable feedback', blank(), async page => {
     await page.locator('[data-nav="settings"]').click();
     await page.locator('#set-folderOpen').click();
