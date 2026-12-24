@@ -135,7 +135,8 @@
     let m = take(/^\s*(할\s*일|일정)\s*[:：]\s*/);
     if (m) force = m[1].startsWith('할') ? 'todo' : 'event';
     // 맨 앞(말머리 뒤)에 한 글자로 떼어 쓴 요일: "금 15:00 리뷰". 시각이 있을 때만 날짜로 읽습니다(아래 날짜 읽기 직전).
-    const leadDow = (rest.match(/^\s*([일월화수목금토])(?=\s)/) || [])[1] || null;
+    // "월 수 금 9시"처럼 띄어 쓴 요일이 이어지면 하루로 읽지 않고, 아래에서 쓰는 법을 알려 줍니다.
+    const leadDow = (rest.match(/^\s*([일월화수목금토])(?=\s)(?!\s+[일월화수목금토]\s)/) || [])[1] || null;
     let leadRead = null;
 
     // #카테고리
@@ -560,10 +561,15 @@
     let rangeEnd = null; // 반복 없는 여러 날 일정의 마지막 날
     // 한 글자 요일은 시각이 함께 있을 때만 그 요일로 읽습니다(0.1.9, 2026-12-12 결정). "금 시세 확인"·"일 늦잠"처럼
     // 시각이 없으면 제목일 수 있어 지금처럼 둡니다. 읽은 뒤에는 "금요일"과 같은 규칙(다가오는 그 요일, 오늘이면 오늘)입니다.
-    if (leadDow && times.length) {
+    // 다른 날짜("금 12/25 3시")나 날짜를 정한 반복("금 매달 5일")이 있으면 그쪽이 우선이고, 한 글자는 쓴 그대로 제목에 둡니다.
+    if (leadDow && times.length && repeatDow == null && repeatDay == null && !repeatDays && !lastDay) {
       const before = rest;
-      rest = rest.replace(new RegExp(`^(\\s*)${leadDow}(?=\\s)`), `$1${leadDow}요일`);
-      if (rest !== before) leadRead = leadDow;
+      const other = readDate();
+      rest = before;
+      if (!other) {
+        rest = rest.replace(new RegExp(`^(\\s*)${leadDow}(?=\\s)`), `$1${leadDow}요일`);
+        if (rest !== before) leadRead = leadDow;
+      }
     }
     const first = readDate();
     const second = first && first.mark ? readDate() : null;
@@ -662,8 +668,11 @@
     // "월수금"처럼 요일만 붙여 쓴 말은 매주 반복으로 쓰는 법을 함께 알려 줍니다. 받침이 있으면 "은", 없으면 "는"입니다.
     const dayWord = unread && /^[월화수목금토일]+$/.test(unread[2]) ? unread[2] : null;
     const topic = (w) => ((w.charCodeAt(w.length - 1) - 0xac00) % 28 ? '은' : '는');
+    // "월 수 금 9시 헬스"처럼 띄어 쓴 요일 여러 개도 같습니다. 시각이 없으면 "금 일 정리"처럼 제목일 수 있어 알리지 않습니다.
+    const daysApart = hasTime ? (title.match(/(?:^|\s)([일월화수목금토](?:\s[일월화수목금토])+)(?=\s|$)/) || [])[1] : null;
     if (holidayWarning) out.warning = holidayWarning;
     else if (dayWord) out.warning = `“${dayWord}”${topic(dayWord)} 날짜로 읽지 못했어요. 매주 반복이면 “매주 ${dayWord} …”처럼 써 주세요.`;
+    else if (daysApart) out.warning = `“${daysApart}”${topic(daysApart)} 날짜로 읽지 못했어요. 매주 반복이면 “매주 ${daysApart.replace(/\s/g, '')} …”처럼 써 주세요.`;
     else if (loneDay) out.warning = `“${loneDay[2]}${loneDay[3]}”는 날짜로 읽지 못했어요. 요일이면 “${loneDay[2]}요일${loneDay[3]} …”처럼 써 주세요.`;
     else if (unread) out.warning = `날짜로 읽지 못한 말: “${unread[2]}”. 날짜를 확인해 주세요.`;
     else if (fromOnly) out.warning = '“부터”만 있고 끝 날짜가 없어요. 기간이면 “…까지”도 넣어 주세요.';

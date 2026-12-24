@@ -838,5 +838,21 @@ const t3 = (input, exp, opts, now) => {
     t3('금요일 15:00 리뷰', { start: '2026-12-11T15:00', notice: undefined }, o, TUE);
   }
   w2('월수금 9시 헬스', '“월수금”은 날짜로', { repeat: 'none' });
+  // (2026-12-24 재검토) 다른 날짜가 함께 있으면 그 날짜가 우선이고, 맨 앞 한 글자는 쓴 그대로 제목에 남김(읽었다는 안내 없음)
+  const asWritten = { kind: 'event', notice: undefined, warning: undefined };
+  t3('금 12/25 3시 파티', { ...asWritten, title: '금 파티', start: '2026-12-25T15:00' }, {}, TUE);
+  t3('금 내일 3시 회의', { ...asWritten, title: '금 회의', start: '2026-12-09T15:00' }, {}, TUE);
+  t3('월 1일 9시 회의', { ...asWritten, title: '월 회의', start: '2027-01-01T09:00' }, {}, TUE);
+  t3('금 30분 뒤 전화', { ...asWritten, title: '금 전화', start: '2026-12-08T10:30' }, {}, TUE);
+  t3('금 내일까지 3시 보고', { ...asWritten, title: '금 보고', start: '2026-12-09T15:00' }, {}, TUE);
+  t3('금 매달 5일 3시 정산', { ...asWritten, title: '금 정산', start: '2027-01-05T15:00', repeat: 'monthly' }, {}, TUE);
+  // 반복 낱말은 날짜가 아니므로 그 요일부터
+  t3('금 매주 3시 회의', { title: '회의', start: '2026-12-11T15:00', repeat: 'weekly', notice: READ('금') }, {}, TUE);
+  // 띄어 쓴 요일 여러 개는 첫 요일만 읽지 않고, 제목에 그대로 두고 쓰는 법을 알려 줌
+  for (const [s, days, joined] of [['월 수 금 11시 헬스', '월 수 금', '월수금'], ['토 일 11시 등산', '토 일', '토일']]) {
+    const r = p3(s, {}, TUE);
+    assert.deepStrictEqual([r.title, r.start, r.notice], [`${days} ${s.split(' ').pop()}`, '2026-12-08T11:00', undefined], s + JSON.stringify(r));
+    assert.ok((r.warning || '').includes(`“${days}”은 날짜로 읽지 못했어요`) && r.warning.includes(`“매주 ${joined} …”`), s + ' 경고: ' + r.warning); n++;
+  }
 }
 console.log(`\n${n} passed`);
