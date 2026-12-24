@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const { chromium, devices } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
+// 기본은 Chromium, PHONE_BROWSER=webkit이면 아이폰 Safari와 같은 엔진(WebKit)으로 검사합니다(CI에서 둘 다 실행).
+const useWebkit = process.env.PHONE_BROWSER === 'webkit';
 const root = path.resolve(__dirname, '../renderer');
 const server = http.createServer((req, res) => {
   const name = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
@@ -36,7 +38,8 @@ const fixture = () => ({
 });
 
 let browser, failures = 0;
-async function scenario(name, run) {
+async function scenario(name, run, { chromiumOnly = false } = {}) {
+  if (chromiumOnly && useWebkit) { console.log('SKIP', '[WebKit]', name); return; }
   await Promise.all(Object.entries(PHONES).map(async ([phone, device]) => {
     const { defaultBrowserType, ...options } = device;
     const ctx = await browser.newContext({ ...options, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
@@ -90,7 +93,7 @@ async function eachScreen(page, check) {
 
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined), args: ['--no-sandbox'] });
+  browser = useWebkit ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined), args: ['--no-sandbox'] });
 
   await scenario('Swiping over an event scrolls the day and week views without moving the event', async (page, ctx) => {
     for (const view of ['day', 'week']) {
@@ -106,7 +109,7 @@ async function eachScreen(page, check) {
       assert.equal((await saved(page)).events[0].start, '2026-12-08T11:00', `${view}: a swipe must never change the event`);
       assert(await top() > before + 40, `${view}: the screen must scroll (${before} -> ${await top()})`);
     }
-  });
+  }, { chromiumOnly: true }); // 손가락 밀기는 Chromium의 실제 터치 입력으로만 흉내 낼 수 있습니다. 아이폰 확인은 실기기에서 합니다.
 
   await scenario('Month dots stay round for tasks as well as events', async page => {
     await nav(page, 'calendar');

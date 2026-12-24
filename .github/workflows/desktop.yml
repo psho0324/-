@@ -42,8 +42,12 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:renderer
+      - name: Check phone screens in WebKit, the engine of iPhone Safari
+        env:
+          PHONE_BROWSER: webkit
+        run: node tools/phone-audit.cjs
   windows:
     runs-on: windows-latest
     defaults:
