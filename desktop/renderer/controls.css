@@ -382,3 +382,13 @@ input.habit-record-date {
 }
 
 .habit-week-labels { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; color: var(--muted); font-size: 10px; text-align: center; margin-top: 12px; }
+
+/* ---------- 손가락으로 쓰는 화면(휴대폰·태블릿) ----------
+   마우스를 쓰는 PC에는 적용되지 않습니다. 검사: tools/phone-audit.cjs */
+@media (pointer: coarse) {
+  /* 16px보다 작은 입력칸을 누르면 아이폰 Safari가 화면을 확대합니다. */
+  input:not([type="checkbox"]):not([type="radio"]):not(.title-input),
+  :is(select, textarea):not([type="checkbox"]):not([type="radio"]) {
+    font-size: 16px;
+  }
+}

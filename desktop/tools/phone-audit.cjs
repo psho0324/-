@@ -115,6 +115,17 @@ async function eachScreen(page, check) {
     const bad = dots.filter(d => Math.abs(d.w - d.h) > 0.5 || d.w > 8);
     assert.deepEqual(bad.slice(0, 2), [], `${bad.length} stretched dots`);
   });
+
+  await scenario('Focusing a field does not make iPhone Safari zoom in', async page => {
+    const small = {};
+    await eachScreen(page, async where => {
+      const found = await page.evaluate(() => [...(document.querySelector('dialog[open]') || document.body).querySelectorAll('input:not([type=checkbox]):not([type=radio]), select, textarea')]
+        .filter(el => el.offsetParent && parseFloat(getComputedStyle(el).fontSize) < 16)
+        .map(el => `${el.id || el.className || el.type}=${getComputedStyle(el).fontSize}`));
+      if (found.length) small[where] = found;
+    });
+    none(small, 'Fields under 16px');
+  });
   if (failures) process.exitCode = 1;
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close(); await new Promise(r => server.close(r));
